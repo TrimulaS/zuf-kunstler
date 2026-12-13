@@ -12,6 +12,10 @@
   "length_determinism": 0.65,
   "direction_continuity": 0.88,
   "angular_curl_deg": 1.5,
+  "domain_warp_strength": 12.0,
+  "domain_warp_scale": 650.0,
+  "jump_probability": 0.002,
+  "jump_multiplier": 14.0,
   "color_transition_pixels": 350.0,
   "color_space": "oklab",
   "hue_range_deg": [
@@ -19,7 +23,7 @@
     360.0
   ],
   "stroke_width": 1.5,
-  "opacity": 0.35,
+  "opacity": 0.65,
   "background_rgba": [
     10,
     12,
@@ -36,13 +40,43 @@
   "fractal": {
     "enabled": true,
     "subpath_length": 18,
-    "replica_count": 3,
-    "recursion_depth": 2,
-    "scale_decay": 0.62,
-    "rotation_offset_deg": 120.0,
-    "mirror_alternate": true
+    "anchor_mode": "end",
+    "operators": [
+      {
+        "kind": "spiral_rotate",
+        "replica_count": 3,
+        "scale_decay": 0.65,
+        "rotation_deg": 120.0,
+        "angle_accel": 1.0,
+        "shift_x": 40.0,
+        "shift_y": 40.0,
+        "tangent_shift": 28.0,
+        "normal_shift": 14.0,
+        "shear_x": 0.25,
+        "mirror_alternate": true,
+        "hue_shift_deg": 18.0,
+        "opacity_decay": 0.85
+      },
+      {
+        "kind": "path_tangent_shift",
+        "replica_count": 2,
+        "scale_decay": 0.72,
+        "rotation_deg": 25.0,
+        "angle_accel": 1.0,
+        "shift_x": 20.0,
+        "shift_y": -20.0,
+        "tangent_shift": 35.0,
+        "normal_shift": 12.0,
+        "shear_x": 0.0,
+        "mirror_alternate": false,
+        "hue_shift_deg": 24.0,
+        "opacity_decay": 0.82
+      }
+    ]
   },
   "seed": null,
+  "auto_advance_seed": true,
   "steps_per_frame_limit": 0,
-  "batch_count": 1
+  "batch_count": 1,
+  "clear_canvas": true
 }

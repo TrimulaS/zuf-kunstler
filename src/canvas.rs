@@ -288,4 +288,83 @@ impl SparseCanvas {
         stream_writer.finish().map_err(|e| e.to_string())?;
         Ok((width, height))
     }
+
+    /// Exports an exact PNG crop of a given world-space viewport rectangle
+    pub fn export_viewport_png(
+        &self,
+        path: &Path,
+        min_x: i64,
+        min_y: i64,
+        max_x: i64,
+        max_y: i64,
+    ) -> Result<(u32, u32), String> {
+        let x0 = min_x.min(max_x);
+        let y0 = min_y.min(max_y);
+        let x1 = min_x.max(max_x);
+        let y1 = min_y.max(max_y);
+
+        let width = (x1 - x0 + 1).clamp(1, 32_768) as u32;
+        let height = (y1 - y0 + 1).clamp(1, 32_768) as u32;
+        let clamped_x1 = x0 + (width as i64) - 1;
+        let clamped_y1 = y0 + (height as i64) - 1;
+
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+
+        let file = File::create(path).map_err(|e| e.to_string())?;
+        let w = BufWriter::with_capacity(512 * 1024, file);
+
+        let mut encoder = png::Encoder::new(w, width, height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_compression(png::Compression::Fast);
+
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        let mut stream_writer = writer
+            .stream_writer_with_size((width as usize) * 4)
+            .map_err(|e| e.to_string())?;
+
+        let mut row_buf = vec![0u8; (width as usize) * 4];
+        let tx_start = x0.div_euclid(TILE_SIZE) as i32;
+        let tx_end = clamped_x1.div_euclid(TILE_SIZE) as i32;
+
+        for y in y0..=clamped_y1 {
+            let ty = y.div_euclid(TILE_SIZE) as i32;
+            let ly = y.rem_euclid(TILE_SIZE) as usize;
+
+            for px in row_buf.chunks_exact_mut(4) {
+                px.copy_from_slice(&self.bg);
+            }
+
+            for tx in tx_start..=tx_end {
+                if let Some(tile) = self.tiles.get(&(tx, ty)) {
+                    let data = tile.data.lock();
+                    let tile_world_x0 = (tx as i64) * TILE_SIZE;
+                    let rx_from = x0.max(tile_world_x0);
+                    let rx_to = clamped_x1.min(tile_world_x0 + TILE_SIZE - 1);
+
+                    if rx_from <= rx_to {
+                        let count = (rx_to - rx_from + 1) as usize;
+                        let src_lx = (rx_from - tile_world_x0) as usize;
+                        let dst_x = (rx_from - x0) as usize;
+
+                        let src_off = (ly * (TILE_SIZE as usize) + src_lx) * 4;
+                        let dst_off = dst_x * 4;
+                        row_buf[dst_off..dst_off + count * 4]
+                            .copy_from_slice(&data[src_off..src_off + count * 4]);
+                    }
+                }
+            }
+
+            use std::io::Write;
+            stream_writer
+                .write_all(&row_buf)
+                .map_err(|e| e.to_string())?;
+        }
+
+        stream_writer.finish().map_err(|e| e.to_string())?;
+        Ok((width, height))
+    }
+
 }

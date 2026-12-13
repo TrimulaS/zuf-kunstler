@@ -16,7 +16,7 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use canvas::{CanvasBounds, SparseCanvas, TILE_SIZE};
 use chrono::Local;
 use clap::Parser;
-use config::{list_presets, load_preset, save_preset, RadiusVectorParams};
+use config::{list_presets, load_preset, save_preset, FractalConfig, RadiusVectorParams};
 use engine::{execute_generation_run, RunTelemetry};
 use futures_util::{SinkExt, StreamExt};
 use parking_lot::RwLock;
@@ -79,6 +79,7 @@ enum ServerEvent {
         heads: Vec<[i64; 2]>,
         tile_count: usize,
         ram_mb: f64,
+        active_seed: u64,
         status_msg: String,
     },
     Saved {
@@ -136,6 +137,7 @@ struct ViewportState {
 struct AppState {
     canvas: RwLock<Arc<SparseCanvas>>,
     generation_id: AtomicU64,
+    run_counter: AtomicU64,
     running: AtomicBool,
     cancel_flag: RwLock<Arc<AtomicBool>>,
     tx_events: broadcast::Sender<String>,
@@ -153,6 +155,14 @@ struct SavePresetReq {
 struct RandomizeReq {
     total_iterations: Option<u64>,
     batch_count: Option<usize>,
+}
+
+#[derive(Deserialize)]
+struct SaveViewportReq {
+    min_x: i64,
+    min_y: i64,
+    max_x: i64,
+    max_y: i64,
 }
 
 #[tokio::main]
@@ -176,6 +186,7 @@ async fn main() {
     let state = Arc::new(AppState {
         canvas: RwLock::new(initial_canvas),
         generation_id: AtomicU64::new(1),
+        run_counter: AtomicU64::new(0),
         running: AtomicBool::new(false),
         cancel_flag: RwLock::new(Arc::new(AtomicBool::new(false))),
         tx_events,
@@ -188,11 +199,13 @@ async fn main() {
         .route("/ws", get(ws_handler))
         .route("/api/defaults", get(|| async { Json(RadiusVectorParams::default()) }))
         .route("/api/randomize", post(api_randomize))
+        .route("/api/randomize_fractal", post(|| async { Json(FractalConfig::randomized_chain()) }))
         .route("/api/start", post(api_start))
         .route("/api/cancel", post(api_cancel))
         .route("/api/clear", post(api_clear))
         .route("/api/open_folder", post(api_open_folder))
         .route("/api/save_partial", post(api_save_partial))
+        .route("/api/save_viewport", post(api_save_viewport))
         .route("/api/presets", get(api_list_presets).post(api_save_preset))
         .route("/api/presets/:name", get(api_load_preset))
         .with_state(state);
@@ -320,6 +333,7 @@ async fn api_clear(State(state): State<Arc<AppState>>) -> Result<StatusCode, (St
             heads: vec![],
             tile_count: 0,
             ram_mb: 0.0,
+            active_seed: 0,
             status_msg: "Canvas cleared".into(),
         },
     );
@@ -344,10 +358,48 @@ async fn api_save_partial(
 
     let res = tokio::task::spawn_blocking(move || {
         let ts = Local::now().format("%Y%m%d_%H%M%S_%3f");
-        let filename = format!("procgen_partial_{}.png", ts);
+        let filename = format!("procgen_full_{}.png", ts);
         let full_path = out_dir.join(&filename);
         canvas
             .export_png_streaming(&full_path)
+            .map(|(w, h)| (filename, w, h))
+    })
+    .await
+    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+
+    match res {
+        Ok((filename, width, height)) => {
+            broadcast_event(
+                &state.tx_events,
+                &ServerEvent::Saved {
+                    filename: filename.clone(),
+                    width,
+                    height,
+                },
+            );
+            Ok(Json(serde_json::json!({
+                "filename": filename,
+                "width": width,
+                "height": height
+            })))
+        }
+        Err(e) => Err((StatusCode::BAD_REQUEST, e)),
+    }
+}
+
+async fn api_save_viewport(
+    State(state): State<Arc<AppState>>,
+    Json(req): Json<SaveViewportReq>,
+) -> Result<Json<serde_json::Value>, (StatusCode, String)> {
+    let canvas = Arc::clone(&*state.canvas.read());
+    let out_dir = state.output_dir.clone();
+
+    let res = tokio::task::spawn_blocking(move || {
+        let ts = Local::now().format("%Y%m%d_%H%M%S_%3f");
+        let filename = format!("procgen_view_{}.png", ts);
+        let full_path = out_dir.join(&filename);
+        canvas
+            .export_viewport_png(&full_path, req.min_x, req.min_y, req.max_x, req.max_y)
             .map(|(w, h)| (filename, w, h))
     })
     .await
@@ -391,7 +443,17 @@ async fn api_start(
     let state_cl = Arc::clone(&state);
     tokio::spawn(async move {
         let batch_total = params.batch_count.max(1);
-        let base_seed = params.seed.unwrap_or_else(|| rand::thread_rng().gen());
+        let run_seq = state_cl.run_counter.fetch_add(1, Ordering::SeqCst);
+
+        let base_seed = match params.seed {
+            Some(s) if params.auto_advance_seed => {
+                s.wrapping_add(run_seq.wrapping_mul(0x517C_C1B7_2722_0A95))
+            }
+            Some(s) => s,
+            None => rand::thread_rng().gen(),
+        };
+
+        let mut last_used_seed = base_seed;
 
         for batch_idx in 1..=batch_total {
             if cancel.load(Ordering::SeqCst) {
@@ -399,9 +461,10 @@ async fn api_start(
             }
 
             let mut run_params = params.clone();
-            run_params.seed = Some(base_seed.wrapping_add((batch_idx - 1) as u64));
+            let this_seed = base_seed.wrapping_add((batch_idx - 1) as u64);
+            last_used_seed = this_seed;
+            run_params.seed = Some(this_seed);
 
-            // Clear canvas if requested (or always reset between distinct batch images)
             let active_canvas = if run_params.clear_canvas || batch_total > 1 {
                 let fresh = Arc::new(SparseCanvas::new(run_params.background_rgba));
                 *state_cl.canvas.write() = Arc::clone(&fresh);
@@ -451,6 +514,7 @@ async fn api_start(
                             batch_idx,
                             batch_total,
                             run_start,
+                            this_seed,
                             if cancel.load(Ordering::SeqCst) { "Cancelled (Partial Canvas Retained)" } else { "Completed" },
                         );
                         break;
@@ -465,6 +529,7 @@ async fn api_start(
                             batch_idx,
                             batch_total,
                             run_start,
+                            this_seed,
                             "Generating...",
                         );
                     }
@@ -510,8 +575,9 @@ async fn api_start(
                 heads: vec![],
                 tile_count: final_canvas.tile_count(),
                 ram_mb: (final_canvas.estimated_ram_bytes() as f64) / (1024.0 * 1024.0),
+                active_seed: last_used_seed,
                 status_msg: if was_cancelled {
-                    "Cancelled — Click 'Save Partial' to export current canvas".into()
+                    "Cancelled — Partial canvas retained".into()
                 } else {
                     "Idle — Ready".into()
                 },
@@ -534,6 +600,7 @@ fn broadcast_progress(
     batch_current: usize,
     batch_total: usize,
     run_start: Instant,
+    active_seed: u64,
     status_msg: &str,
 ) {
     let done = telem.completed_iterations.load(Ordering::Relaxed);
@@ -558,6 +625,7 @@ fn broadcast_progress(
             heads,
             tile_count: canvas.tile_count(),
             ram_mb: (canvas.estimated_ram_bytes() as f64) / (1024.0 * 1024.0),
+            active_seed,
             status_msg: status_msg.to_string(),
         },
     );
@@ -639,7 +707,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                 if let Ok(parsed) = serde_json::from_str::<WsClientMsg>(&txt) {
                     match parsed {
                         WsClientMsg::Action { action } if action == "cancel" => {
-                            // Immediate zero-latency cancellation directly over WebSocket
                             state_recv.cancel_flag.read().store(true, Ordering::SeqCst);
                         }
                         WsClientMsg::Viewport {
@@ -724,7 +791,6 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                         continue;
                     }
 
-                    // Keep browser main-thread responsive during heavy runs, then flush fast when idle
                     let cap = if state_send.running.load(Ordering::Relaxed) { 40 } else { 180 };
                     candidates.truncate(cap);
 

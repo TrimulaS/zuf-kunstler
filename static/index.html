@@ -21,17 +21,25 @@
 
   /* Left Control Sidebar */
   #sidebar {
-    width: 380px; min-width: 380px; background: var(--panel-bg);
-    border-right: 1px solid var(--border); display: flex; flex-direction: column;
-    height: 100vh; z-index: 10;
+    width: 390px; min-width: 260px; max-width: 720px; background: var(--panel-bg);
+    display: flex; flex-direction: column; height: 100vh; z-index: 10; flex-shrink: 0;
   }
+
+  /* Draggable Splitter */
+  #splitter {
+    width: 6px; background: #1e222e; border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border); cursor: col-resize; z-index: 15;
+    flex-shrink: 0; transition: background 0.15s;
+  }
+  #splitter:hover, #splitter.dragging { background: var(--accent); }
+
   .sidebar-header {
-    padding: 13px 16px; border-bottom: 1px solid var(--border);
-    display: flex; align-items: center; justify-content: space-between;
+    padding: 12px 14px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
   }
-  .sidebar-header h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.4px; }
-  .header-actions { display: flex; gap: 6px; }
-  .scroll-controls { flex: 1; overflow-y: auto; padding: 12px 14px 20px; }
+  .sidebar-header h1 { font-size: 14px; font-weight: 700; letter-spacing: 0.4px; }
+  .header-actions { display: flex; gap: 5px; }
+  .scroll-controls { flex: 1; overflow-y: auto; padding: 10px 12px 20px; }
 
   /* Collapsible Accordion Groups */
   details.group {
@@ -39,7 +47,7 @@
     background: rgba(13, 15, 20, 0.35); overflow: hidden;
   }
   details.group > summary {
-    list-style: none; cursor: pointer; padding: 9px 12px;
+    list-style: none; cursor: pointer; padding: 8px 12px;
     font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
     color: var(--accent); background: #1c202b; display: flex;
     align-items: center; justify-content: space-between; user-select: none;
@@ -54,28 +62,40 @@
 
   .row { display: flex; flex-direction: column; margin-bottom: 9px; }
   .row-inline { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
-  label { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
+  label { font-size: 11.5px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
 
   .slider-num { display: flex; align-items: center; gap: 8px; }
   .slider-num input[type="range"] { flex: 1; }
   .slider-num input[type="number"] {
-    width: 80px; text-align: right; font-family: monospace; font-weight: 600;
+    width: 78px; text-align: right; font-family: monospace; font-weight: 600;
     padding: 3px 6px; font-size: 12px;
   }
 
   input[type="number"], input[type="text"], select {
     background: #0d0f14; border: 1px solid var(--border); color: var(--text);
-    border-radius: 5px; padding: 5px 8px; font-size: 12px; width: 100%;
+    border-radius: 5px; padding: 5px 7px; font-size: 12px; width: 100%;
   }
   input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
-  input[type="color"] { background: none; border: 1px solid var(--border); height: 28px; width: 48px; border-radius: 4px; cursor: pointer; }
-  input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+  input[type="color"] { background: none; border: 1px solid var(--border); height: 26px; width: 44px; border-radius: 4px; cursor: pointer; }
+  input[type="checkbox"] { accent-color: var(--accent); width: 14px; height: 14px; cursor: pointer; }
 
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+
+  /* Fractal Stage Card */
+  .op-card {
+    background: #12151e; border: 1px solid var(--border); border-radius: 6px;
+    padding: 8px 10px; margin-bottom: 8px;
+  }
+  .op-card-header {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 8px; padding-bottom: 5px; border-bottom: 1px solid #222736;
+  }
+  .op-card-title { font-size: 11px; font-weight: 700; color: #b7c2dc; }
 
   button {
     background: #232836; color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 6px 10px; font-size: 12px; font-weight: 600;
+    border-radius: 6px; padding: 5px 9px; font-size: 11.5px; font-weight: 600;
     cursor: pointer; transition: 0.15s;
   }
   button:hover { background: #2e3547; }
@@ -86,16 +106,16 @@
   button:disabled { opacity: 0.45; cursor: not-allowed; }
 
   .sidebar-footer {
-    padding: 10px 14px; border-top: 1px solid var(--border); background: var(--panel-bg);
-    display: flex; flex-direction: column; gap: 8px;
+    padding: 10px 12px; border-top: 1px solid var(--border); background: var(--panel-bg);
+    display: flex; flex-direction: column; gap: 7px;
   }
   .layer-toggle-row {
     display: flex; align-items: center; justify-content: space-between;
-    font-size: 12px; color: var(--text); background: #11141c;
-    padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border);
+    font-size: 11.5px; color: var(--text); background: #11141c;
+    padding: 5px 9px; border-radius: 6px; border: 1px solid var(--border);
   }
-  .layer-toggle-left { display: flex; align-items: center; gap: 8px; cursor: pointer; }
-  .footer-btns { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 6px; }
+  .layer-toggle-left { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+  .footer-btns { display: grid; grid-template-columns: 1.15fr 1fr 1fr 0.85fr; gap: 5px; }
 
   /* Main Viewport Area */
   #viewport-wrap { flex: 1; position: relative; overflow: hidden; background: #08090d; }
@@ -105,16 +125,16 @@
   /* Top-Right Floating Camera Toolbar */
   #camera-bar {
     position: absolute; top: 14px; right: 14px; display: flex; gap: 6px;
-    background: rgba(23, 26, 35, 0.85); backdrop-filter: blur(8px);
+    background: rgba(23, 26, 35, 0.88); backdrop-filter: blur(8px);
     padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
     align-items: center; z-index: 5;
   }
   #camera-bar button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-  #zoom-badge { font-size: 11px; font-family: monospace; color: var(--muted); padding: 0 6px; }
+  #zoom-badge { font-size: 11px; font-family: monospace; color: var(--muted); padding: 0 5px; }
 
   /* Toast Notification */
   #toast {
-    position: absolute; top: 60px; right: 14px; background: rgba(48, 164, 108, 0.92);
+    position: absolute; top: 60px; right: 14px; background: rgba(48, 164, 108, 0.94);
     color: #fff; padding: 8px 14px; border-radius: 6px; font-size: 12px; font-weight: 600;
     opacity: 0; pointer-events: none; transition: opacity 0.25s; z-index: 20;
   }
@@ -201,7 +221,13 @@
             <input type="number" id="seed" placeholder="Auto" />
           </div>
         </div>
-        <div class="grid-2" id="spawn-bounds-box">
+        <div class="row-inline">
+          <label for="auto_advance_seed" style="margin:0; color:var(--text); cursor:pointer;">
+            Auto-advance seed on each Generate
+          </label>
+          <input type="checkbox" id="auto_advance_seed" checked />
+        </div>
+        <div class="grid-2">
           <div class="row"><label>Spawn X (±)</label><input type="number" id="spawn_x" value="400" step="any" /></div>
           <div class="row"><label>Spawn Y (±)</label><input type="number" id="spawn_y" value="400" step="any" /></div>
         </div>
@@ -218,9 +244,9 @@
       </div>
     </details>
 
-    <!-- Radius-Vector Geometry -->
+    <!-- Radius-Vector Geometry & Flow -->
     <details class="group" open>
-      <summary>Radius-Vector Geometry</summary>
+      <summary>Radius-Vector Geometry &amp; Flow</summary>
       <div class="group-body">
         <div class="row">
           <label>Segment Length n (px) — Unbounded</label>
@@ -243,11 +269,31 @@
             <input type="number" id="direction_continuity" min="0" max="1" step="0.01" value="0.88" />
           </div>
         </div>
-        <div class="row" style="margin-bottom:0;">
+        <div class="row">
           <label>Angular Curl (deg/step) — Unbounded</label>
           <div class="slider-num">
             <input type="range" id="s_angular_curl_deg" min="-45" max="45" step="0.1" value="1.5" />
             <input type="number" id="angular_curl_deg" step="any" value="1.5" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="row">
+            <label>Flow Warp (deg)</label>
+            <input type="number" id="domain_warp_strength" value="12" step="any" />
+          </div>
+          <div class="row">
+            <label>Warp Wave (px)</label>
+            <input type="number" id="domain_warp_scale" value="650" min="10" step="any" />
+          </div>
+        </div>
+        <div class="grid-2" style="margin-bottom:0;">
+          <div class="row" style="margin-bottom:0;">
+            <label>Jump Prob (0..0.2)</label>
+            <input type="number" id="jump_probability" value="0.002" min="0" max="0.5" step="0.0005" />
+          </div>
+          <div class="row" style="margin-bottom:0;">
+            <label>Jump Length Mult</label>
+            <input type="number" id="jump_multiplier" value="14" step="any" />
           </div>
         </div>
       </div>
@@ -311,7 +357,7 @@
     </details>
 
     <!-- Boundary Reflection -->
-    <details class="group" open>
+    <details class="group">
       <summary>Boundary Reflection</summary>
       <div class="group-body">
         <div class="row-inline">
@@ -325,33 +371,36 @@
       </div>
     </details>
 
-    <!-- Fractal Replication -->
+    <!-- Composable Fractal Operator Pipeline -->
     <details class="group" open>
-      <summary>Fractal Sub-Path Replication</summary>
+      <summary>Fractal Operator Pipeline</summary>
       <div class="group-body">
         <div class="row-inline">
-          <label style="margin:0;">Enable Fractal Replicas</label>
-          <input type="checkbox" id="fractal_enabled" checked />
-        </div>
-        <div class="grid-2">
-          <div class="row"><label>Sub-Path Steps</label><input type="number" id="subpath_length" value="18" min="1" /></div>
-          <div class="row"><label>Replica Count</label><input type="number" id="replica_count" value="3" min="1" /></div>
-        </div>
-        <div class="grid-2">
-          <div class="row"><label>Recursion Depth</label><input type="number" id="recursion_depth" value="2" min="1" max="4" /></div>
-          <div class="row"><label>Rotation Offset (°)</label><input type="number" id="rotation_offset_deg" value="120" step="any" /></div>
-        </div>
-        <div class="row">
-          <label>Scale Decay — Unbounded</label>
-          <div class="slider-num">
-            <input type="range" id="s_scale_decay" min="0.05" max="1.5" step="0.01" value="0.62" />
-            <input type="number" id="scale_decay" min="0.01" step="any" value="0.62" />
+          <label style="margin:0; color:var(--text);">Enable Fractal Pipeline</label>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <button id="btn-rnd-fractal" title="Randomize operator sequence & parameters">🎲 Fractal</button>
+            <input type="checkbox" id="fractal_enabled" checked />
           </div>
         </div>
-        <div class="row-inline" style="margin-bottom:0;">
-          <label style="margin:0;">Mirror Alternate Replicas</label>
-          <input type="checkbox" id="mirror_alternate" checked />
+        <div class="grid-2">
+          <div class="row">
+            <label>Sub-Path Steps</label>
+            <input type="number" id="subpath_length" value="18" min="1" />
+          </div>
+          <div class="row">
+            <label>Anchor Attachment</label>
+            <select id="anchor_mode">
+              <option value="end">Sub-Path End</option>
+              <option value="start">Sub-Path Start</option>
+              <option value="midpoint">Sub-Path Midpoint</option>
+              <option value="along_path">Distributed Along Path</option>
+            </select>
+          </div>
         </div>
+
+        <div id="fractal-stages-container"></div>
+
+        <button id="btn-add-stage" style="width:100%; margin-top:2px;">+ Add Chained Operator Stage</button>
       </div>
     </details>
   </div>
@@ -366,11 +415,14 @@
     </div>
     <div class="footer-btns">
       <button class="primary" id="btn-start">▶ Generate</button>
-      <button class="success" id="btn-save-now">💾 Save PNG</button>
-      <button id="btn-open-folder" title="Open renders folder in file manager">📂 Folder</button>
+      <button class="success" id="btn-save-now" title="Export full unbounded canvas PNG">💾 Full PNG</button>
+      <button id="btn-save-view" title="Save screenshot PNG of current visible viewport">📷 View</button>
+      <button id="btn-open-folder" title="Open renders folder in file manager">📂</button>
     </div>
   </div>
 </aside>
+
+<div id="splitter" title="Drag to resize sidebar (double-click to reset)"></div>
 
 <main id="viewport-wrap">
   <canvas id="viewport"></canvas>
@@ -398,7 +450,7 @@
         </div>
       </div>
       <div class="status-btns">
-        <button id="btn-partial" title="Save current partial image immediately">Save Partial</button>
+        <button id="btn-partial" title="Save current partial full-canvas image immediately">Save Partial</button>
         <button id="btn-cancel" class="danger" disabled>Cancel</button>
       </div>
     </div>
@@ -427,6 +479,148 @@
 const canvas = document.getElementById('viewport');
 const ctx = canvas.getContext('2d');
 
+// Draggable Splitter Logic
+const sidebar = document.getElementById('sidebar');
+const splitter = document.getElementById('splitter');
+let isResizingSidebar = false;
+
+splitter.addEventListener('mousedown', (e) => {
+  isResizingSidebar = true;
+  splitter.classList.add('dragging');
+  e.preventDefault();
+});
+window.addEventListener('mousemove', (e) => {
+  if (!isResizingSidebar) return;
+  const newW = Math.min(Math.max(e.clientX, 260), 720);
+  sidebar.style.width = `${newW}px`;
+  resizeCanvas();
+});
+window.addEventListener('mouseup', () => {
+  if (isResizingSidebar) {
+    isResizingSidebar = false;
+    splitter.classList.remove('dragging');
+  }
+});
+splitter.addEventListener('dblclick', () => {
+  sidebar.style.width = '390px';
+  resizeCanvas();
+});
+
+// Fractal Operator Stages UI State
+let fractalOperators = [
+  {
+    kind: 'spiral_rotate', replica_count: 3, scale_decay: 0.65, rotation_deg: 120,
+    angle_accel: 1.0, shift_x: 40, shift_y: 40, tangent_shift: 28, normal_shift: 14,
+    shear_x: 0.25, mirror_alternate: true, hue_shift_deg: 18, opacity_decay: 0.85
+  },
+  {
+    kind: 'path_tangent_shift', replica_count: 2, scale_decay: 0.72, rotation_deg: 25,
+    angle_accel: 1.0, shift_x: 20, shift_y: -20, tangent_shift: 35, normal_shift: 12,
+    shear_x: 0.0, mirror_alternate: false, hue_shift_deg: 24, opacity_decay: 0.82
+  }
+];
+
+function renderFractalStages() {
+  const container = document.getElementById('fractal-stages-container');
+  container.innerHTML = '';
+  fractalOperators.forEach((op, idx) => {
+    const card = document.createElement('div');
+    card.className = 'op-card';
+    card.innerHTML = `
+      <div class="op-card-header">
+        <span class="op-card-title">Stage #${idx + 1}</span>
+        <div style="display:flex; gap:4px;">
+          ${fractalOperators.length > 1 ? `<button data-del="${idx}" style="padding:2px 6px; font-size:10px; color:#ff7b7b;">✕</button>` : ''}
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="row">
+          <label>Operator Type</label>
+          <select data-idx="${idx}" data-field="kind">
+            <option value="spiral_rotate" ${op.kind === 'spiral_rotate' ? 'selected' : ''}>Spiral Rotate</option>
+            <option value="linear_shift" ${op.kind === 'linear_shift' ? 'selected' : ''}>Linear X/Y Shift</option>
+            <option value="path_tangent_shift" ${op.kind === 'path_tangent_shift' ? 'selected' : ''}>Path-Tangent Shift</option>
+            <option value="glide_mirror" ${op.kind === 'glide_mirror' ? 'selected' : ''}>Glide Mirror &amp; Shear</option>
+          </select>
+        </div>
+        <div class="row">
+          <label>Replicas</label>
+          <input type="number" data-idx="${idx}" data-field="replica_count" min="1" max="16" value="${op.replica_count}" />
+        </div>
+      </div>
+      <div class="grid-3">
+        <div class="row"><label>Scale Decay</label><input type="number" data-idx="${idx}" data-field="scale_decay" step="any" value="${op.scale_decay}" /></div>
+        <div class="row"><label>Rotate (°)</label><input type="number" data-idx="${idx}" data-field="rotation_deg" step="any" value="${op.rotation_deg}" /></div>
+        <div class="row"><label>Angle Accel</label><input type="number" data-idx="${idx}" data-field="angle_accel" step="any" value="${op.angle_accel}" /></div>
+      </div>
+      <div class="grid-2">
+        <div class="row"><label>Shift X / Tangent</label><input type="number" data-idx="${idx}" data-field="${op.kind === 'linear_shift' ? 'shift_x' : 'tangent_shift'}" step="any" value="${op.kind === 'linear_shift' ? op.shift_x : op.tangent_shift}" /></div>
+        <div class="row"><label>Shift Y / Normal</label><input type="number" data-idx="${idx}" data-field="${op.kind === 'linear_shift' ? 'shift_y' : 'normal_shift'}" step="any" value="${op.kind === 'linear_shift' ? op.shift_y : op.normal_shift}" /></div>
+      </div>
+      <div class="grid-3" style="margin-bottom:0;">
+        <div class="row" style="margin-bottom:0;"><label>Shear X</label><input type="number" data-idx="${idx}" data-field="shear_x" step="any" value="${op.shear_x}" /></div>
+        <div class="row" style="margin-bottom:0;"><label>Hue Shift (°)</label><input type="number" data-idx="${idx}" data-field="hue_shift_deg" step="any" value="${op.hue_shift_deg}" /></div>
+        <div class="row" style="margin-bottom:0;"><label>Opacity Mult</label><input type="number" data-idx="${idx}" data-field="opacity_decay" step="0.01" value="${op.opacity_decay}" /></div>
+      </div>
+      <div class="row-inline" style="margin-top:6px; margin-bottom:0;">
+        <label style="margin:0;">Mirror Alternate Copies</label>
+        <input type="checkbox" data-idx="${idx}" data-field="mirror_alternate" ${op.mirror_alternate ? 'checked' : ''} />
+      </div>
+    `;
+    container.appendChild(card);
+  });
+
+  container.querySelectorAll('select, input').forEach(el => {
+    el.addEventListener('change', (e) => {
+      const i = parseInt(e.target.dataset.idx);
+      const field = e.target.dataset.field;
+      if (e.target.type === 'checkbox') {
+        fractalOperators[i][field] = e.target.checked;
+      } else if (field === 'kind') {
+        fractalOperators[i][field] = e.target.value;
+        renderFractalStages();
+      } else if (field === 'replica_count') {
+        fractalOperators[i][field] = parseInt(e.target.value) || 2;
+      } else {
+        fractalOperators[i][field] = parseFloat(e.target.value) || 0;
+      }
+    });
+  });
+
+  container.querySelectorAll('button[data-del]').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      const i = parseInt(e.target.dataset.del);
+      fractalOperators.splice(i, 1);
+      renderFractalStages();
+    });
+  });
+}
+renderFractalStages();
+
+document.getElementById('btn-add-stage').onclick = () => {
+  if (fractalOperators.length >= 4) return showToast('Max 4 chained fractal stages');
+  fractalOperators.push({
+    kind: 'linear_shift', replica_count: 2, scale_decay: 0.75, rotation_deg: 15,
+    angle_accel: 1.0, shift_x: 45, shift_y: 45, tangent_shift: 30, normal_shift: 15,
+    shear_x: 0.0, mirror_alternate: false, hue_shift_deg: 20, opacity_decay: 0.85
+  });
+  renderFractalStages();
+};
+
+document.getElementById('btn-rnd-fractal').onclick = async () => {
+  const res = await fetch('/api/randomize_fractal', { method: 'POST' });
+  if (res.ok) {
+    const fc = await res.json();
+    document.getElementById('fractal_enabled').checked = fc.enabled;
+    document.getElementById('subpath_length').value = fc.subpath_length;
+    document.getElementById('anchor_mode').value = fc.anchor_mode;
+    fractalOperators = fc.operators;
+    renderFractalStages();
+    showToast(`Generated ${fc.operators.length}-stage fractal chain!`);
+  }
+};
+
+// Viewport & Sparse Tile Rendering
 const tileCache = new Map();
 let tileSize = 256;
 let bgColor = [10, 12, 18, 255];
@@ -442,6 +636,18 @@ let userMovedCamera = false;
 let dragStartX = 0, dragStartY = 0;
 let wsConn = null;
 let lastSentVp = '';
+
+function getViewportWorldRect() {
+  const halfW = (canvas.clientWidth / 2) / camZoom;
+  const halfH = (canvas.clientHeight / 2) / camZoom;
+  return {
+    min_x: camX - halfW,
+    min_y: camY - halfH,
+    max_x: camX + halfW,
+    max_y: camY + halfH,
+    zoom: camZoom
+  };
+}
 
 function resizeCanvas() {
   canvas.width = canvas.clientWidth * window.devicePixelRatio;
@@ -460,15 +666,7 @@ function showToast(msg) {
 
 function sendViewport() {
   if (!wsConn || wsConn.readyState !== WebSocket.OPEN) return;
-  const halfW = (canvas.clientWidth / 2) / camZoom;
-  const halfH = (canvas.clientHeight / 2) / camZoom;
-  const vp = {
-    min_x: camX - halfW,
-    min_y: camY - halfH,
-    max_x: camX + halfW,
-    max_y: camY + halfH,
-    zoom: camZoom
-  };
+  const vp = getViewportWorldRect();
   const key = `${Math.round(vp.min_x/128)},${Math.round(vp.min_y/128)},${Math.round(vp.max_x/128)},${Math.round(vp.max_y/128)},${vp.zoom.toFixed(3)}`;
   if (key !== lastSentVp) {
     lastSentVp = key;
@@ -696,7 +894,7 @@ function updateHeadDropdown(count) {
 const pairedFields = [
   'segment_length', 'length_determinism', 'direction_continuity',
   'angular_curl_deg', 'color_transition_pixels', 'hue_min',
-  'hue_max', 'stroke_width', 'opacity', 'scale_decay'
+  'hue_max', 'stroke_width', 'opacity'
 ];
 pairedFields.forEach(id => {
   const slider = document.getElementById('s_' + id);
@@ -732,6 +930,10 @@ function gatherParams() {
     length_determinism: Math.min(Math.max(parseFloat(document.getElementById('length_determinism').value) || 0, 0), 1),
     direction_continuity: Math.min(Math.max(parseFloat(document.getElementById('direction_continuity').value) || 0, 0), 1),
     angular_curl_deg: parseFloat(document.getElementById('angular_curl_deg').value) || 0,
+    domain_warp_strength: parseFloat(document.getElementById('domain_warp_strength').value) || 0,
+    domain_warp_scale: parseFloat(document.getElementById('domain_warp_scale').value) || 600,
+    jump_probability: Math.min(Math.max(parseFloat(document.getElementById('jump_probability').value) || 0, 0), 0.5),
+    jump_multiplier: parseFloat(document.getElementById('jump_multiplier').value) || 10,
     color_transition_pixels: parseFloat(document.getElementById('color_transition_pixels').value) || 100,
     color_space: document.getElementById('color_space').value,
     hue_range_deg: [
@@ -746,13 +948,11 @@ function gatherParams() {
     fractal: {
       enabled: document.getElementById('fractal_enabled').checked,
       subpath_length: parseInt(document.getElementById('subpath_length').value) || 16,
-      replica_count: parseInt(document.getElementById('replica_count').value) || 3,
-      recursion_depth: parseInt(document.getElementById('recursion_depth').value) || 2,
-      scale_decay: parseFloat(document.getElementById('scale_decay').value) || 0.5,
-      rotation_offset_deg: parseFloat(document.getElementById('rotation_offset_deg').value) || 0,
-      mirror_alternate: document.getElementById('mirror_alternate').checked
+      anchor_mode: document.getElementById('anchor_mode').value,
+      operators: fractalOperators
     },
     seed: seedRaw === '' ? null : parseInt(seedRaw),
+    auto_advance_seed: document.getElementById('auto_advance_seed').checked,
     steps_per_frame_limit: parseInt(document.getElementById('steps_per_frame_limit').value) || 0,
     batch_count: parseInt(document.getElementById('batch_count').value) || 1,
     clear_canvas: document.getElementById('clear_canvas').checked
@@ -769,6 +969,10 @@ function applyParams(p) {
   document.getElementById('length_determinism').value = Number(p.length_determinism.toFixed(3));
   document.getElementById('direction_continuity').value = Number(p.direction_continuity.toFixed(3));
   document.getElementById('angular_curl_deg').value = Number(p.angular_curl_deg.toFixed(2));
+  document.getElementById('domain_warp_strength').value = Number((p.domain_warp_strength || 0).toFixed(2));
+  document.getElementById('domain_warp_scale').value = Math.round(p.domain_warp_scale || 600);
+  document.getElementById('jump_probability').value = p.jump_probability || 0;
+  document.getElementById('jump_multiplier').value = Number((p.jump_multiplier || 12).toFixed(1));
   document.getElementById('color_transition_pixels').value = Math.round(p.color_transition_pixels);
   document.getElementById('color_space').value = p.color_space;
   document.getElementById('hue_min').value = Math.round(p.hue_range_deg[0]);
@@ -781,12 +985,13 @@ function applyParams(p) {
   document.getElementById('refl_h').value = Math.abs(p.reflection_bounds.max_y);
   document.getElementById('fractal_enabled').checked = p.fractal.enabled;
   document.getElementById('subpath_length').value = p.fractal.subpath_length;
-  document.getElementById('replica_count').value = p.fractal.replica_count;
-  document.getElementById('recursion_depth').value = p.fractal.recursion_depth;
-  document.getElementById('scale_decay').value = Number(p.fractal.scale_decay.toFixed(3));
-  document.getElementById('rotation_offset_deg').value = Number(p.fractal.rotation_offset_deg.toFixed(2));
-  document.getElementById('mirror_alternate').checked = p.fractal.mirror_alternate;
+  document.getElementById('anchor_mode').value = p.fractal.anchor_mode || 'end';
+  if (Array.isArray(p.fractal.operators) && p.fractal.operators.length > 0) {
+    fractalOperators = p.fractal.operators;
+    renderFractalStages();
+  }
   document.getElementById('seed').value = p.seed ?? '';
+  document.getElementById('auto_advance_seed').checked = p.auto_advance_seed ?? true;
   document.getElementById('steps_per_frame_limit').value = p.steps_per_frame_limit;
   document.getElementById('batch_count').value = p.batch_count;
   if (typeof p.clear_canvas === 'boolean') {
@@ -801,7 +1006,6 @@ function applyParams(p) {
   });
 }
 
-// Collapse / Expand All Sidebar Groups
 let allFolded = false;
 document.getElementById('btn-toggle-all').onclick = () => {
   allFolded = !allFolded;
@@ -810,7 +1014,9 @@ document.getElementById('btn-toggle-all').onclick = () => {
 };
 
 document.getElementById('btn-start').onclick = async () => {
-  userMovedCamera = false;
+  if (document.getElementById('clear_canvas').checked) {
+    userMovedCamera = false;
+  }
   const params = gatherParams();
   await fetch('/api/start', {
     method: 'POST',
@@ -828,7 +1034,6 @@ document.getElementById('btn-open-folder').onclick = async () => {
   if (!res.ok) showToast('Could not open folder: ' + await res.text());
 };
 
-// Immediate dual-path Cancel (WebSocket + HTTP) so heavy load never delays cancellation
 function triggerCancel() {
   document.getElementById('status-text').textContent = 'Cancelling...';
   if (wsConn && wsConn.readyState === WebSocket.OPEN) {
@@ -846,6 +1051,21 @@ const saveHandler = async () => {
 document.getElementById('btn-partial').onclick = saveHandler;
 document.getElementById('btn-save-now').onclick = saveHandler;
 
+document.getElementById('btn-save-view').onclick = async () => {
+  const vp = getViewportWorldRect();
+  const res = await fetch('/api/save_viewport', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      min_x: Math.floor(vp.min_x),
+      min_y: Math.floor(vp.min_y),
+      max_x: Math.ceil(vp.max_x),
+      max_y: Math.ceil(vp.max_y)
+    })
+  });
+  if (!res.ok) showToast('Viewport save failed: ' + await res.text());
+};
+
 document.getElementById('btn-randomize').onclick = async () => {
   const res = await fetch('/api/randomize', {
     method: 'POST',
@@ -857,7 +1077,7 @@ document.getElementById('btn-randomize').onclick = async () => {
   });
   if (res.ok) {
     applyParams(await res.json());
-    showToast('Randomized parameters & generated new seed!');
+    showToast('Randomized parameters & multi-stage fractal chain!');
   }
 };
 
