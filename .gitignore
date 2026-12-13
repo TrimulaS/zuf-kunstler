@@ -1,0 +1,6 @@
+/target/
+/renders/*.png
+/renders/*.webp
+/ARCHITECTURE.md
+/zrc/
+/cmd.txt

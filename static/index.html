@@ -1,0 +1,905 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ProcGen Studio — Procedural Radius-Vector Engine</title>
+<style>
+  :root {
+    --bg-dark: #0f1117;
+    --panel-bg: #171a23;
+    --border: #2a2f3d;
+    --text: #e6e9f0;
+    --muted: #8b93a7;
+    --accent: #4f8cff;
+    --accent-hover: #3b76e6;
+    --danger: #e5484d;
+    --success: #30a46c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+  body { background: var(--bg-dark); color: var(--text); display: flex; height: 100vh; overflow: hidden; }
+
+  /* Left Control Sidebar */
+  #sidebar {
+    width: 380px; min-width: 380px; background: var(--panel-bg);
+    border-right: 1px solid var(--border); display: flex; flex-direction: column;
+    height: 100vh; z-index: 10;
+  }
+  .sidebar-header {
+    padding: 13px 16px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .sidebar-header h1 { font-size: 15px; font-weight: 700; letter-spacing: 0.4px; }
+  .header-actions { display: flex; gap: 6px; }
+  .scroll-controls { flex: 1; overflow-y: auto; padding: 12px 14px 20px; }
+
+  /* Collapsible Accordion Groups */
+  details.group {
+    border: 1px solid var(--border); border-radius: 8px; margin-bottom: 10px;
+    background: rgba(13, 15, 20, 0.35); overflow: hidden;
+  }
+  details.group > summary {
+    list-style: none; cursor: pointer; padding: 9px 12px;
+    font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px;
+    color: var(--accent); background: #1c202b; display: flex;
+    align-items: center; justify-content: space-between; user-select: none;
+  }
+  details.group > summary::-webkit-details-marker { display: none; }
+  details.group > summary::after {
+    content: "▾"; font-size: 13px; color: var(--muted); transition: transform 0.15s;
+  }
+  details.group:not([open]) > summary::after { transform: rotate(-90deg); }
+  details.group[open] > summary { border-bottom: 1px solid var(--border); }
+  .group-body { padding: 10px 12px; }
+
+  .row { display: flex; flex-direction: column; margin-bottom: 9px; }
+  .row-inline { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 9px; }
+  label { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; align-items: center; margin-bottom: 3px; }
+
+  .slider-num { display: flex; align-items: center; gap: 8px; }
+  .slider-num input[type="range"] { flex: 1; }
+  .slider-num input[type="number"] {
+    width: 80px; text-align: right; font-family: monospace; font-weight: 600;
+    padding: 3px 6px; font-size: 12px;
+  }
+
+  input[type="number"], input[type="text"], select {
+    background: #0d0f14; border: 1px solid var(--border); color: var(--text);
+    border-radius: 5px; padding: 5px 8px; font-size: 12px; width: 100%;
+  }
+  input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+  input[type="color"] { background: none; border: 1px solid var(--border); height: 28px; width: 48px; border-radius: 4px; cursor: pointer; }
+  input[type="checkbox"] { accent-color: var(--accent); width: 15px; height: 15px; cursor: pointer; }
+
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+  button {
+    background: #232836; color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 10px; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: 0.15s;
+  }
+  button:hover { background: #2e3547; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: var(--accent-hover); }
+  button.danger { background: var(--danger); border-color: var(--danger); color: #fff; }
+  button.success { background: var(--success); border-color: var(--success); color: #fff; }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+  .sidebar-footer {
+    padding: 10px 14px; border-top: 1px solid var(--border); background: var(--panel-bg);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .layer-toggle-row {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; color: var(--text); background: #11141c;
+    padding: 6px 10px; border-radius: 6px; border: 1px solid var(--border);
+  }
+  .layer-toggle-left { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+  .footer-btns { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 6px; }
+
+  /* Main Viewport Area */
+  #viewport-wrap { flex: 1; position: relative; overflow: hidden; background: #08090d; }
+  canvas#viewport { display: block; width: 100%; height: 100%; cursor: grab; }
+  canvas#viewport:active { cursor: grabbing; }
+
+  /* Top-Right Floating Camera Toolbar */
+  #camera-bar {
+    position: absolute; top: 14px; right: 14px; display: flex; gap: 6px;
+    background: rgba(23, 26, 35, 0.85); backdrop-filter: blur(8px);
+    padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border);
+    align-items: center; z-index: 5;
+  }
+  #camera-bar button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #zoom-badge { font-size: 11px; font-family: monospace; color: var(--muted); padding: 0 6px; }
+
+  /* Toast Notification */
+  #toast {
+    position: absolute; top: 60px; right: 14px; background: rgba(48, 164, 108, 0.92);
+    color: #fff; padding: 8px 14px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    opacity: 0; pointer-events: none; transition: opacity 0.25s; z-index: 20;
+  }
+  #toast.show { opacity: 1; }
+
+  /* Bottom Semi-Transparent Progress Overlay */
+  #status-overlay {
+    position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%);
+    width: min(760px, calc(100% - 32px));
+    background: rgba(20, 23, 32, 0.86); backdrop-filter: blur(10px);
+    border: 1px solid var(--border); border-radius: 10px;
+    padding: 10px 14px; z-index: 8; box-shadow: 0 8px 28px rgba(0,0,0,0.45);
+  }
+  .status-top {
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 12px; margin-bottom: 6px; gap: 10px;
+  }
+  .status-stats { display: flex; gap: 14px; color: var(--muted); font-family: monospace; font-size: 11px; }
+  .status-stats b { color: var(--text); }
+  .status-btns { display: flex; gap: 6px; }
+
+  .progress-track {
+    width: 100%; height: 7px; background: #0c0e14; border-radius: 4px; overflow: hidden; margin-top: 5px;
+  }
+  .progress-fill {
+    height: 100%; width: 0%; background: var(--accent); transition: width 0.1s linear;
+  }
+  .progress-fill.batch { background: var(--success); }
+  #batch-bar-wrap { display: none; margin-top: 6px; }
+  .bar-label { font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; margin-top: 4px; }
+</style>
+</head>
+<body>
+
+<aside id="sidebar">
+  <div class="sidebar-header">
+    <h1>PROCGEN STUDIO</h1>
+    <div class="header-actions">
+      <button id="btn-toggle-all" title="Collapse or expand all parameter sections">Fold All</button>
+      <button id="btn-randomize" title="Generate random harmonious parameters & seed">🎲 Randomize</button>
+    </div>
+  </div>
+
+  <div class="scroll-controls">
+    <!-- Presets -->
+    <details class="group" open>
+      <summary>Presets</summary>
+      <div class="group-body">
+        <div class="row-inline">
+          <select id="preset-select"></select>
+          <button id="btn-load-preset">Load</button>
+        </div>
+        <div class="row-inline" style="margin-bottom:0;">
+          <input type="text" id="preset-name" placeholder="New preset name..." />
+          <button id="btn-save-preset">Save</button>
+        </div>
+      </div>
+    </details>
+
+    <!-- Execution & Multi-Threading -->
+    <details class="group" open>
+      <summary>Execution &amp; Emitters</summary>
+      <div class="group-body">
+        <div class="grid-2">
+          <div class="row">
+            <label>Iterations</label>
+            <input type="number" id="total_iterations" value="250000" min="1" step="10000" />
+          </div>
+          <div class="row">
+            <label>Threads / Emitters</label>
+            <input type="number" id="emitter_count" value="8" min="1" max="128" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="row">
+            <label>Spawn Mode</label>
+            <select id="spawn_mode">
+              <option value="origin">Origin (0, 0)</option>
+              <option value="randombounds">Random in Bounds</option>
+            </select>
+          </div>
+          <div class="row">
+            <label>Master Seed (blank=rnd)</label>
+            <input type="number" id="seed" placeholder="Auto" />
+          </div>
+        </div>
+        <div class="grid-2" id="spawn-bounds-box">
+          <div class="row"><label>Spawn X (±)</label><input type="number" id="spawn_x" value="400" step="any" /></div>
+          <div class="row"><label>Spawn Y (±)</label><input type="number" id="spawn_y" value="400" step="any" /></div>
+        </div>
+        <div class="grid-2" style="margin-bottom:0;">
+          <div class="row" style="margin-bottom:0;">
+            <label>Batch Image Count</label>
+            <input type="number" id="batch_count" value="1" min="1" />
+          </div>
+          <div class="row" style="margin-bottom:0;">
+            <label>Speed Limit (0=Max)</label>
+            <input type="number" id="steps_per_frame_limit" value="0" min="0" step="500" />
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <!-- Radius-Vector Geometry -->
+    <details class="group" open>
+      <summary>Radius-Vector Geometry</summary>
+      <div class="group-body">
+        <div class="row">
+          <label>Segment Length n (px) — Unbounded</label>
+          <div class="slider-num">
+            <input type="range" id="s_segment_length" min="1" max="200" step="0.5" value="14" />
+            <input type="number" id="segment_length" min="0.1" step="any" value="14" />
+          </div>
+        </div>
+        <div class="row">
+          <label>Length Determinism c (0..1)</label>
+          <div class="slider-num">
+            <input type="range" id="s_length_determinism" min="0" max="1" step="0.01" value="0.65" />
+            <input type="number" id="length_determinism" min="0" max="1" step="0.01" value="0.65" />
+          </div>
+        </div>
+        <div class="row">
+          <label>Direction Continuity (0..1)</label>
+          <div class="slider-num">
+            <input type="range" id="s_direction_continuity" min="0" max="1" step="0.01" value="0.88" />
+            <input type="number" id="direction_continuity" min="0" max="1" step="0.01" value="0.88" />
+          </div>
+        </div>
+        <div class="row" style="margin-bottom:0;">
+          <label>Angular Curl (deg/step) — Unbounded</label>
+          <div class="slider-num">
+            <input type="range" id="s_angular_curl_deg" min="-45" max="45" step="0.1" value="1.5" />
+            <input type="number" id="angular_curl_deg" step="any" value="1.5" />
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <!-- Color & Blending -->
+    <details class="group" open>
+      <summary>Color &amp; Overdraw</summary>
+      <div class="group-body">
+        <div class="row">
+          <label>Color Shift Period n1 (px) — Unbounded</label>
+          <div class="slider-num">
+            <input type="range" id="s_color_transition_pixels" min="10" max="5000" step="10" value="350" />
+            <input type="number" id="color_transition_pixels" min="1" step="any" value="350" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="row">
+            <label>Color Space</label>
+            <select id="color_space">
+              <option value="oklab">Oklab (Perceptual)</option>
+              <option value="rgb">Linear RGB</option>
+            </select>
+          </div>
+          <div class="row-inline" style="margin-top:16px;">
+            <label style="margin:0;">Background</label>
+            <input type="color" id="bg_color" value="#0a0c12" />
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="row">
+            <label>Hue Min (°)</label>
+            <div class="slider-num">
+              <input type="range" id="s_hue_min" min="0" max="360" value="0" />
+              <input type="number" id="hue_min" step="any" value="0" style="width:58px;" />
+            </div>
+          </div>
+          <div class="row">
+            <label>Hue Max (°)</label>
+            <div class="slider-num">
+              <input type="range" id="s_hue_max" min="0" max="360" value="360" />
+              <input type="number" id="hue_max" step="any" value="360" style="width:58px;" />
+            </div>
+          </div>
+        </div>
+        <div class="row">
+          <label>Stroke Width (px) — Unbounded</label>
+          <div class="slider-num">
+            <input type="range" id="s_stroke_width" min="0.5" max="20" step="0.25" value="1.5" />
+            <input type="number" id="stroke_width" min="0.1" step="any" value="1.5" />
+          </div>
+        </div>
+        <div class="row" style="margin-bottom:0;">
+          <label>Opacity (1=Overwrite, 0=Clear)</label>
+          <div class="slider-num">
+            <input type="range" id="s_opacity" min="0" max="1" step="0.01" value="0.65" />
+            <input type="number" id="opacity" min="0" max="1" step="0.01" value="0.65" />
+          </div>
+        </div>
+      </div>
+    </details>
+
+    <!-- Boundary Reflection -->
+    <details class="group" open>
+      <summary>Boundary Reflection</summary>
+      <div class="group-body">
+        <div class="row-inline">
+          <label style="margin:0;">Enable Reflection Box</label>
+          <input type="checkbox" id="reflection_enabled" />
+        </div>
+        <div class="grid-2" style="margin-bottom:0;">
+          <div class="row" style="margin-bottom:0;"><label>Box Half-Width</label><input type="number" id="refl_w" value="800" min="1" step="any" /></div>
+          <div class="row" style="margin-bottom:0;"><label>Box Half-Height</label><input type="number" id="refl_h" value="600" min="1" step="any" /></div>
+        </div>
+      </div>
+    </details>
+
+    <!-- Fractal Replication -->
+    <details class="group" open>
+      <summary>Fractal Sub-Path Replication</summary>
+      <div class="group-body">
+        <div class="row-inline">
+          <label style="margin:0;">Enable Fractal Replicas</label>
+          <input type="checkbox" id="fractal_enabled" checked />
+        </div>
+        <div class="grid-2">
+          <div class="row"><label>Sub-Path Steps</label><input type="number" id="subpath_length" value="18" min="1" /></div>
+          <div class="row"><label>Replica Count</label><input type="number" id="replica_count" value="3" min="1" /></div>
+        </div>
+        <div class="grid-2">
+          <div class="row"><label>Recursion Depth</label><input type="number" id="recursion_depth" value="2" min="1" max="4" /></div>
+          <div class="row"><label>Rotation Offset (°)</label><input type="number" id="rotation_offset_deg" value="120" step="any" /></div>
+        </div>
+        <div class="row">
+          <label>Scale Decay — Unbounded</label>
+          <div class="slider-num">
+            <input type="range" id="s_scale_decay" min="0.05" max="1.5" step="0.01" value="0.62" />
+            <input type="number" id="scale_decay" min="0.01" step="any" value="0.62" />
+          </div>
+        </div>
+        <div class="row-inline" style="margin-bottom:0;">
+          <label style="margin:0;">Mirror Alternate Replicas</label>
+          <input type="checkbox" id="mirror_alternate" checked />
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <div class="sidebar-footer">
+    <div class="layer-toggle-row">
+      <label class="layer-toggle-left" for="clear_canvas" style="margin:0; color:var(--text);">
+        <input type="checkbox" id="clear_canvas" checked />
+        <span>Clear previous drawing on Generate</span>
+      </label>
+      <button id="btn-clear" style="padding:3px 8px; font-size:11px;" title="Clear canvas immediately">Clear</button>
+    </div>
+    <div class="footer-btns">
+      <button class="primary" id="btn-start">▶ Generate</button>
+      <button class="success" id="btn-save-now">💾 Save PNG</button>
+      <button id="btn-open-folder" title="Open renders folder in file manager">📂 Folder</button>
+    </div>
+  </div>
+</aside>
+
+<main id="viewport-wrap">
+  <canvas id="viewport"></canvas>
+
+  <div id="camera-bar">
+    <span id="zoom-badge">100%</span>
+    <button id="btn-fit" title="Fit entire generated bounding box to screen">Fit to Screen</button>
+    <button id="btn-1to1" title="Center at native 1:1 pixel scale">1:1</button>
+    <button id="btn-follow" title="Auto-pan to follow active drawing head">Follow Head</button>
+    <select id="head-select" style="width:92px; padding:4px;" title="Select which emitter head to follow">
+      <option value="0">Head #1</option>
+    </select>
+  </div>
+
+  <div id="toast"></div>
+
+  <div id="status-overlay">
+    <div class="status-top">
+      <div>
+        <strong id="status-text">Connecting...</strong>
+        <div class="status-stats" style="margin-top:2px;">
+          <span>Speed: <b id="stat-ips">0</b> it/s</span>
+          <span>Size: <b id="stat-dim">0×0</b></span>
+          <span>Tiles: <b id="stat-tiles">0</b> (<b id="stat-ram">0.0</b> MB)</span>
+        </div>
+      </div>
+      <div class="status-btns">
+        <button id="btn-partial" title="Save current partial image immediately">Save Partial</button>
+        <button id="btn-cancel" class="danger" disabled>Cancel</button>
+      </div>
+    </div>
+
+    <div class="bar-label">
+      <span>Current Image Progress</span>
+      <span id="iter-label">0 / 0</span>
+    </div>
+    <div class="progress-track">
+      <div class="progress-fill" id="iter-bar"></div>
+    </div>
+
+    <div id="batch-bar-wrap">
+      <div class="bar-label">
+        <span>Batch Queue Progress</span>
+        <span id="batch-label">0 / 0</span>
+      </div>
+      <div class="progress-track">
+        <div class="progress-fill batch" id="batch-bar"></div>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+const canvas = document.getElementById('viewport');
+const ctx = canvas.getContext('2d');
+
+const tileCache = new Map();
+let tileSize = 256;
+let bgColor = [10, 12, 18, 255];
+let worldBounds = { min_x: -256, min_y: -256, max_x: 256, max_y: 256, has_content: false };
+let activeHeads = [];
+
+let camX = 0;
+let camY = 0;
+let camZoom = 1.0;
+let followHead = false;
+let isDragging = false;
+let userMovedCamera = false;
+let dragStartX = 0, dragStartY = 0;
+let wsConn = null;
+let lastSentVp = '';
+
+function resizeCanvas() {
+  canvas.width = canvas.clientWidth * window.devicePixelRatio;
+  canvas.height = canvas.clientHeight * window.devicePixelRatio;
+  sendViewport();
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+function sendViewport() {
+  if (!wsConn || wsConn.readyState !== WebSocket.OPEN) return;
+  const halfW = (canvas.clientWidth / 2) / camZoom;
+  const halfH = (canvas.clientHeight / 2) / camZoom;
+  const vp = {
+    min_x: camX - halfW,
+    min_y: camY - halfH,
+    max_x: camX + halfW,
+    max_y: camY + halfH,
+    zoom: camZoom
+  };
+  const key = `${Math.round(vp.min_x/128)},${Math.round(vp.min_y/128)},${Math.round(vp.max_x/128)},${Math.round(vp.max_y/128)},${vp.zoom.toFixed(3)}`;
+  if (key !== lastSentVp) {
+    lastSentVp = key;
+    wsConn.send(JSON.stringify(vp));
+  }
+}
+
+function render() {
+  const w = canvas.width;
+  const h = canvas.height;
+  const dpr = window.devicePixelRatio || 1;
+  const scale = camZoom * dpr;
+
+  ctx.fillStyle = `rgb(${bgColor[0]},${bgColor[1]},${bgColor[2]})`;
+  ctx.fillRect(0, 0, w, h);
+
+  if (followHead && activeHeads.length > 0) {
+    const idx = Math.min(parseInt(document.getElementById('head-select').value) || 0, activeHeads.length - 1);
+    camX += (activeHeads[idx][0] - camX) * 0.18;
+    camY += (activeHeads[idx][1] - camY) * 0.18;
+    sendViewport();
+  }
+
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.scale(scale, scale);
+  ctx.translate(-camX, -camY);
+  ctx.imageSmoothingEnabled = camZoom < 1.0;
+
+  const halfW = (w / 2) / scale;
+  const halfH = (h / 2) / scale;
+  const minTx = Math.floor((camX - halfW) / tileSize);
+  const maxTx = Math.floor((camX + halfW) / tileSize);
+  const minTy = Math.floor((camY - halfH) / tileSize);
+  const maxTy = Math.floor((camY + halfH) / tileSize);
+
+  for (let ty = minTy; ty <= maxTy; ty++) {
+    for (let tx = minTx; tx <= maxTx; tx++) {
+      const bmp = tileCache.get(`${tx},${ty}`);
+      if (bmp) {
+        ctx.drawImage(bmp, tx * tileSize, ty * tileSize, tileSize, tileSize);
+      }
+    }
+  }
+
+  for (let i = 0; i < activeHeads.length; i++) {
+    const [hx, hy] = activeHeads[i];
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+    ctx.lineWidth = 1.5 / scale;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 5 / scale, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+  document.getElementById('zoom-badge').textContent = `${Math.round(camZoom * 100)}%`;
+  requestAnimationFrame(render);
+}
+requestAnimationFrame(render);
+
+canvas.addEventListener('mousedown', (e) => {
+  isDragging = true;
+  userMovedCamera = true;
+  dragStartX = e.clientX;
+  dragStartY = e.clientY;
+  setFollow(false);
+});
+window.addEventListener('mousemove', (e) => {
+  if (!isDragging) return;
+  camX -= (e.clientX - dragStartX) / camZoom;
+  camY -= (e.clientY - dragStartY) / camZoom;
+  dragStartX = e.clientX;
+  dragStartY = e.clientY;
+  sendViewport();
+});
+window.addEventListener('mouseup', () => { isDragging = false; });
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  userMovedCamera = true;
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left - rect.width / 2;
+  const my = e.clientY - rect.top - rect.height / 2;
+
+  const worldBeforeX = camX + mx / camZoom;
+  const worldBeforeY = camY + my / camZoom;
+
+  const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15;
+  camZoom = Math.min(Math.max(camZoom * factor, 0.002), 32.0);
+
+  camX = worldBeforeX - mx / camZoom;
+  camY = worldBeforeY - my / camZoom;
+  sendViewport();
+}, { passive: false });
+
+function setFollow(enabled) {
+  followHead = enabled;
+  document.getElementById('btn-follow').classList.toggle('active', enabled);
+}
+
+document.getElementById('btn-fit').onclick = () => {
+  setFollow(false);
+  const bw = Math.max(worldBounds.max_x - worldBounds.min_x, 64);
+  const bh = Math.max(worldBounds.max_y - worldBounds.min_y, 64);
+  camX = (worldBounds.min_x + worldBounds.max_x) / 2;
+  camY = (worldBounds.min_y + worldBounds.max_y) / 2;
+  const pad = 0.88;
+  camZoom = Math.min((canvas.clientWidth * pad) / bw, (canvas.clientHeight * pad) / bh);
+  sendViewport();
+};
+
+document.getElementById('btn-1to1').onclick = () => {
+  setFollow(false);
+  camZoom = 1.0;
+  if (worldBounds.has_content) {
+    camX = (worldBounds.min_x + worldBounds.max_x) / 2;
+    camY = (worldBounds.min_y + worldBounds.max_y) / 2;
+  } else {
+    camX = 0; camY = 0;
+  }
+  sendViewport();
+};
+
+document.getElementById('btn-follow').onclick = () => setFollow(!followHead);
+
+function connectWS() {
+  const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+  wsConn = new WebSocket(`${proto}://${location.host}/ws`);
+
+  wsConn.onopen = () => {
+    document.getElementById('status-text').textContent = 'Connected — Ready';
+    lastSentVp = '';
+    sendViewport();
+  };
+
+  wsConn.onmessage = async (ev) => {
+    const msg = JSON.parse(ev.data);
+    if (msg.type === 'reset') {
+      tileCache.forEach(bmp => bmp.close());
+      tileCache.clear();
+      bgColor = msg.bg;
+      tileSize = msg.tile_size;
+      lastSentVp = '';
+      sendViewport();
+    } else if (msg.type === 'tile_update') {
+      const bin = atob(msg.png_b64);
+      const arr = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+      const blob = new Blob([arr], { type: 'image/png' });
+      const bmp = await createImageBitmap(blob);
+      const key = `${msg.tx},${msg.ty}`;
+      const old = tileCache.get(key);
+      if (old) old.close();
+      tileCache.set(key, bmp);
+    } else if (msg.type === 'progress') {
+      worldBounds = msg.bounds;
+      activeHeads = msg.heads || [];
+      updateHeadDropdown(activeHeads.length);
+
+      if (msg.running && !userMovedCamera && msg.bounds.has_content) {
+        const bw = Math.max(msg.bounds.max_x - msg.bounds.min_x, 64);
+        const bh = Math.max(msg.bounds.max_y - msg.bounds.min_y, 64);
+        camX = (msg.bounds.min_x + msg.bounds.max_x) / 2;
+        camY = (msg.bounds.min_y + msg.bounds.max_y) / 2;
+        camZoom = Math.min((canvas.clientWidth * 0.88) / bw, (canvas.clientHeight * 0.88) / bh);
+        sendViewport();
+      }
+
+      document.getElementById('status-text').textContent = msg.status_msg;
+      document.getElementById('stat-ips').textContent = msg.iters_per_sec.toLocaleString();
+      const w = msg.bounds.has_content ? (msg.bounds.max_x - msg.bounds.min_x + 1) : 0;
+      const h = msg.bounds.has_content ? (msg.bounds.max_y - msg.bounds.min_y + 1) : 0;
+      document.getElementById('stat-dim').textContent = `${w}×${h}`;
+      document.getElementById('stat-tiles').textContent = msg.tile_count;
+      document.getElementById('stat-ram').textContent = msg.ram_mb.toFixed(1);
+
+      const pct = msg.total_iters > 0 ? Math.min(100, (msg.completed_iters / msg.total_iters) * 100) : 0;
+      document.getElementById('iter-bar').style.width = `${pct}%`;
+      document.getElementById('iter-label').textContent =
+        `${msg.completed_iters.toLocaleString()} / ${msg.total_iters.toLocaleString()} (${pct.toFixed(1)}%)`;
+
+      const batchWrap = document.getElementById('batch-bar-wrap');
+      if (msg.batch_total > 1) {
+        batchWrap.style.display = 'block';
+        const bpct = Math.min(100, (msg.batch_current / msg.batch_total) * 100);
+        document.getElementById('batch-bar').style.width = `${bpct}%`;
+        document.getElementById('batch-label').textContent = `${msg.batch_current} / ${msg.batch_total}`;
+      } else {
+        batchWrap.style.display = 'none';
+      }
+
+      document.getElementById('btn-start').disabled = msg.running;
+      document.getElementById('btn-clear').disabled = msg.running;
+      document.getElementById('btn-cancel').disabled = !msg.running;
+      if (!msg.running && msg.bounds.has_content && !userMovedCamera) {
+        document.getElementById('btn-fit').click();
+      }
+    } else if (msg.type === 'saved') {
+      showToast(`Saved ${msg.filename} (${msg.width}×${msg.height})`);
+    }
+  };
+
+  wsConn.onclose = () => {
+    document.getElementById('status-text').textContent = 'Disconnected — Reconnecting...';
+    setTimeout(connectWS, 1500);
+  };
+}
+connectWS();
+
+function updateHeadDropdown(count) {
+  const sel = document.getElementById('head-select');
+  if (count > 0 && sel.options.length !== count) {
+    const prev = sel.value;
+    sel.innerHTML = '';
+    for (let i = 0; i < count; i++) {
+      const opt = document.createElement('option');
+      opt.value = i;
+      opt.textContent = `Head #${i + 1}`;
+      sel.appendChild(opt);
+    }
+    if (prev < count) sel.value = prev;
+  }
+}
+
+const pairedFields = [
+  'segment_length', 'length_determinism', 'direction_continuity',
+  'angular_curl_deg', 'color_transition_pixels', 'hue_min',
+  'hue_max', 'stroke_width', 'opacity', 'scale_decay'
+];
+pairedFields.forEach(id => {
+  const slider = document.getElementById('s_' + id);
+  const num = document.getElementById(id);
+  slider.addEventListener('input', () => { num.value = slider.value; });
+  num.addEventListener('input', () => {
+    const v = parseFloat(num.value);
+    if (!isNaN(v)) slider.value = Math.min(Math.max(v, parseFloat(slider.min)), parseFloat(slider.max));
+  });
+});
+
+function hexToRgba(hex) {
+  const v = parseInt(hex.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255, 255];
+}
+function rgbaToHex(rgba) {
+  return '#' + [rgba[0], rgba[1], rgba[2]].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+function gatherParams() {
+  const sx = parseFloat(document.getElementById('spawn_x').value) || 400;
+  const sy = parseFloat(document.getElementById('spawn_y').value) || 400;
+  const rw = parseFloat(document.getElementById('refl_w').value) || 800;
+  const rh = parseFloat(document.getElementById('refl_h').value) || 600;
+  const seedRaw = document.getElementById('seed').value.trim();
+
+  return {
+    total_iterations: parseInt(document.getElementById('total_iterations').value) || 100000,
+    emitter_count: parseInt(document.getElementById('emitter_count').value) || 4,
+    spawn_mode: document.getElementById('spawn_mode').value,
+    spawn_bounds: { min_x: -sx, min_y: -sy, max_x: sx, max_y: sy },
+    segment_length: parseFloat(document.getElementById('segment_length').value) || 1.0,
+    length_determinism: Math.min(Math.max(parseFloat(document.getElementById('length_determinism').value) || 0, 0), 1),
+    direction_continuity: Math.min(Math.max(parseFloat(document.getElementById('direction_continuity').value) || 0, 0), 1),
+    angular_curl_deg: parseFloat(document.getElementById('angular_curl_deg').value) || 0,
+    color_transition_pixels: parseFloat(document.getElementById('color_transition_pixels').value) || 100,
+    color_space: document.getElementById('color_space').value,
+    hue_range_deg: [
+      parseFloat(document.getElementById('hue_min').value) || 0,
+      parseFloat(document.getElementById('hue_max').value) || 360
+    ],
+    stroke_width: parseFloat(document.getElementById('stroke_width').value) || 1.0,
+    opacity: Math.min(Math.max(parseFloat(document.getElementById('opacity').value) || 0.5, 0), 1),
+    background_rgba: hexToRgba(document.getElementById('bg_color').value),
+    reflection_enabled: document.getElementById('reflection_enabled').checked,
+    reflection_bounds: { min_x: -rw, min_y: -rh, max_x: rw, max_y: rh },
+    fractal: {
+      enabled: document.getElementById('fractal_enabled').checked,
+      subpath_length: parseInt(document.getElementById('subpath_length').value) || 16,
+      replica_count: parseInt(document.getElementById('replica_count').value) || 3,
+      recursion_depth: parseInt(document.getElementById('recursion_depth').value) || 2,
+      scale_decay: parseFloat(document.getElementById('scale_decay').value) || 0.5,
+      rotation_offset_deg: parseFloat(document.getElementById('rotation_offset_deg').value) || 0,
+      mirror_alternate: document.getElementById('mirror_alternate').checked
+    },
+    seed: seedRaw === '' ? null : parseInt(seedRaw),
+    steps_per_frame_limit: parseInt(document.getElementById('steps_per_frame_limit').value) || 0,
+    batch_count: parseInt(document.getElementById('batch_count').value) || 1,
+    clear_canvas: document.getElementById('clear_canvas').checked
+  };
+}
+
+function applyParams(p) {
+  document.getElementById('total_iterations').value = p.total_iterations;
+  document.getElementById('emitter_count').value = p.emitter_count;
+  document.getElementById('spawn_mode').value = p.spawn_mode;
+  document.getElementById('spawn_x').value = Math.abs(p.spawn_bounds.max_x);
+  document.getElementById('spawn_y').value = Math.abs(p.spawn_bounds.max_y);
+  document.getElementById('segment_length').value = Number(p.segment_length.toFixed(2));
+  document.getElementById('length_determinism').value = Number(p.length_determinism.toFixed(3));
+  document.getElementById('direction_continuity').value = Number(p.direction_continuity.toFixed(3));
+  document.getElementById('angular_curl_deg').value = Number(p.angular_curl_deg.toFixed(2));
+  document.getElementById('color_transition_pixels').value = Math.round(p.color_transition_pixels);
+  document.getElementById('color_space').value = p.color_space;
+  document.getElementById('hue_min').value = Math.round(p.hue_range_deg[0]);
+  document.getElementById('hue_max').value = Math.round(p.hue_range_deg[1]);
+  document.getElementById('stroke_width').value = Number(p.stroke_width.toFixed(2));
+  document.getElementById('opacity').value = Number(p.opacity.toFixed(3));
+  document.getElementById('bg_color').value = rgbaToHex(p.background_rgba);
+  document.getElementById('reflection_enabled').checked = p.reflection_enabled;
+  document.getElementById('refl_w').value = Math.abs(p.reflection_bounds.max_x);
+  document.getElementById('refl_h').value = Math.abs(p.reflection_bounds.max_y);
+  document.getElementById('fractal_enabled').checked = p.fractal.enabled;
+  document.getElementById('subpath_length').value = p.fractal.subpath_length;
+  document.getElementById('replica_count').value = p.fractal.replica_count;
+  document.getElementById('recursion_depth').value = p.fractal.recursion_depth;
+  document.getElementById('scale_decay').value = Number(p.fractal.scale_decay.toFixed(3));
+  document.getElementById('rotation_offset_deg').value = Number(p.fractal.rotation_offset_deg.toFixed(2));
+  document.getElementById('mirror_alternate').checked = p.fractal.mirror_alternate;
+  document.getElementById('seed').value = p.seed ?? '';
+  document.getElementById('steps_per_frame_limit').value = p.steps_per_frame_limit;
+  document.getElementById('batch_count').value = p.batch_count;
+  if (typeof p.clear_canvas === 'boolean') {
+    document.getElementById('clear_canvas').checked = p.clear_canvas;
+  }
+
+  pairedFields.forEach(id => {
+    const slider = document.getElementById('s_' + id);
+    const num = document.getElementById(id);
+    const v = parseFloat(num.value);
+    if (!isNaN(v)) slider.value = Math.min(Math.max(v, parseFloat(slider.min)), parseFloat(slider.max));
+  });
+}
+
+// Collapse / Expand All Sidebar Groups
+let allFolded = false;
+document.getElementById('btn-toggle-all').onclick = () => {
+  allFolded = !allFolded;
+  document.querySelectorAll('details.group').forEach(d => { d.open = !allFolded; });
+  document.getElementById('btn-toggle-all').textContent = allFolded ? 'Unfold All' : 'Fold All';
+};
+
+document.getElementById('btn-start').onclick = async () => {
+  userMovedCamera = false;
+  const params = gatherParams();
+  await fetch('/api/start', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params)
+  });
+};
+
+document.getElementById('btn-clear').onclick = async () => {
+  await fetch('/api/clear', { method: 'POST' });
+};
+
+document.getElementById('btn-open-folder').onclick = async () => {
+  const res = await fetch('/api/open_folder', { method: 'POST' });
+  if (!res.ok) showToast('Could not open folder: ' + await res.text());
+};
+
+// Immediate dual-path Cancel (WebSocket + HTTP) so heavy load never delays cancellation
+function triggerCancel() {
+  document.getElementById('status-text').textContent = 'Cancelling...';
+  if (wsConn && wsConn.readyState === WebSocket.OPEN) {
+    wsConn.send(JSON.stringify({ action: 'cancel' }));
+  }
+  fetch('/api/cancel', { method: 'POST' }).catch(() => {});
+}
+document.getElementById('btn-cancel').onmousedown = triggerCancel;
+document.getElementById('btn-cancel').onclick = triggerCancel;
+
+const saveHandler = async () => {
+  const res = await fetch('/api/save_partial', { method: 'POST' });
+  if (!res.ok) showToast('Save failed: ' + await res.text());
+};
+document.getElementById('btn-partial').onclick = saveHandler;
+document.getElementById('btn-save-now').onclick = saveHandler;
+
+document.getElementById('btn-randomize').onclick = async () => {
+  const res = await fetch('/api/randomize', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      total_iterations: parseInt(document.getElementById('total_iterations').value) || 250000,
+      batch_count: parseInt(document.getElementById('batch_count').value) || 1
+    })
+  });
+  if (res.ok) {
+    applyParams(await res.json());
+    showToast('Randomized parameters & generated new seed!');
+  }
+};
+
+async function refreshPresets() {
+  const res = await fetch('/api/presets');
+  if (!res.ok) return;
+  const list = await res.json();
+  const sel = document.getElementById('preset-select');
+  sel.innerHTML = '';
+  list.forEach(name => {
+    const opt = document.createElement('option');
+    opt.value = name;
+    opt.textContent = name;
+    sel.appendChild(opt);
+  });
+}
+refreshPresets();
+
+document.getElementById('btn-load-preset').onclick = async () => {
+  const name = document.getElementById('preset-select').value;
+  if (!name) return;
+  const res = await fetch(`/api/presets/${encodeURIComponent(name)}`);
+  if (res.ok) {
+    applyParams(await res.json());
+    showToast(`Loaded preset "${name}"`);
+  }
+};
+
+document.getElementById('btn-save-preset').onclick = async () => {
+  const name = document.getElementById('preset-name').value.trim();
+  if (!name) return showToast('Enter a preset name first');
+  const res = await fetch('/api/presets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name, params: gatherParams() })
+  });
+  if (res.ok) {
+    document.getElementById('preset-name').value = '';
+    await refreshPresets();
+    showToast(`Saved preset "${name}"`);
+  }
+};
+</script>
+</body>
+</html>

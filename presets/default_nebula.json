@@ -1,0 +1,48 @@
+{
+  "total_iterations": 250000,
+  "emitter_count": 8,
+  "spawn_mode": "origin",
+  "spawn_bounds": {
+    "min_x": -400.0,
+    "min_y": -400.0,
+    "max_x": 400.0,
+    "max_y": 400.0
+  },
+  "segment_length": 14.0,
+  "length_determinism": 0.65,
+  "direction_continuity": 0.88,
+  "angular_curl_deg": 1.5,
+  "color_transition_pixels": 350.0,
+  "color_space": "oklab",
+  "hue_range_deg": [
+    0.0,
+    360.0
+  ],
+  "stroke_width": 1.5,
+  "opacity": 0.35,
+  "background_rgba": [
+    10,
+    12,
+    18,
+    255
+  ],
+  "reflection_enabled": false,
+  "reflection_bounds": {
+    "min_x": -800.0,
+    "min_y": -600.0,
+    "max_x": 800.0,
+    "max_y": 600.0
+  },
+  "fractal": {
+    "enabled": true,
+    "subpath_length": 18,
+    "replica_count": 3,
+    "recursion_depth": 2,
+    "scale_decay": 0.62,
+    "rotation_offset_deg": 120.0,
+    "mirror_alternate": true
+  },
+  "seed": null,
+  "steps_per_frame_limit": 0,
+  "batch_count": 1
+}
