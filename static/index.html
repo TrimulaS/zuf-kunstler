@@ -286,23 +286,41 @@
       </div>
     </details>
 
-    <!-- Live Gradual Parameter Drift During Generation -->
+    <!-- Multi-Keyframe Morphing & Live Drift -->
     <details class="group">
-      <summary>Live Parameter Drift (While Drawing)</summary>
+      <summary>Multi-Keyframe Morph &amp; Live Drift</summary>
       <div class="group-body">
         <div class="row-inline">
           <label for="drift_enabled" style="margin:0; color:var(--text); cursor:pointer;">
-            Enable Gradual Drift (keeps Iterations fixed)
+            Enable Multi-Set Morphing (keeps Iterations fixed)
           </label>
           <input type="checkbox" id="drift_enabled" />
         </div>
-        <div class="grid-2">
+        <div class="grid-3">
           <div class="row">
-            <label>Drift Speed</label>
-            <input type="number" id="drift_rate" value="0.25" min="0.01" max="5" step="0.05" />
+            <label>Generated Sets</label>
+            <input type="number" id="drift_keyframes" value="4" min="2" max="32" />
           </div>
           <div class="row">
-            <label>Mutation Pattern</label>
+            <label>Loop Cycles</label>
+            <input type="number" id="drift_cycles" value="1" min="1" max="32" />
+          </div>
+          <div class="row">
+            <label>Morph Curve</label>
+            <select id="drift_easing">
+              <option value="smoothstep">Smooth S-Curve</option>
+              <option value="linear">Linear Crossfade</option>
+              <option value="hold_snap">Hold + Snap Morph</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-2">
+          <div class="row">
+            <label>Micro-Jitter (0=Pure Morph)</label>
+            <input type="number" id="drift_rate" value="0.15" min="0" max="5" step="0.05" />
+          </div>
+          <div class="row">
+            <label>Jitter Waveform</label>
             <select id="drift_waveform">
               <option value="random_walk">Smooth Random Walk</option>
               <option value="sine_wave">Sine Wave Oscillation</option>
@@ -1127,7 +1145,10 @@ function gatherParams() {
     },
     live_drift: {
       enabled: document.getElementById('drift_enabled').checked,
-      rate: parseFloat(document.getElementById('drift_rate').value) || 0.25,
+      keyframe_count: parseInt(document.getElementById('drift_keyframes').value) || 4,
+      loop_cycles: parseInt(document.getElementById('drift_cycles').value) || 1,
+      easing: document.getElementById('drift_easing').value,
+      rate: parseFloat(document.getElementById('drift_rate').value) ?? 0.15,
       waveform: document.getElementById('drift_waveform').value,
       targets: Array.from(selectedDriftTargets)
     },
@@ -1172,7 +1193,10 @@ function applyParams(p) {
   }
   if (p.live_drift) {
     document.getElementById('drift_enabled').checked = !!p.live_drift.enabled;
-    document.getElementById('drift_rate').value = p.live_drift.rate ?? 0.25;
+    document.getElementById('drift_keyframes').value = p.live_drift.keyframe_count ?? 4;
+    document.getElementById('drift_cycles').value = p.live_drift.loop_cycles ?? 1;
+    document.getElementById('drift_easing').value = p.live_drift.easing ?? 'smoothstep';
+    document.getElementById('drift_rate').value = p.live_drift.rate ?? 0.15;
     document.getElementById('drift_waveform').value = p.live_drift.waveform ?? 'random_walk';
     if (Array.isArray(p.live_drift.targets)) {
       selectedDriftTargets = new Set(p.live_drift.targets);

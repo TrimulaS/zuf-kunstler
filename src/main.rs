@@ -284,7 +284,8 @@ async fn run_headless(args: &CliArgs, logger: &GlobalLogger) {
         });
 
         let start = Instant::now();
-        execute_generation_run(Arc::clone(&canvas), run_params, cancel, telem);
+        let keyframes = Arc::new(run_params.build_morph_keyframes(run_params.seed.unwrap_or(0)));
+        execute_generation_run(Arc::clone(&canvas), run_params, keyframes, cancel, telem);
         let elapsed = start.elapsed();
 
         let ts = Local::now().format("%Y%m%d_%H%M%S_%3f");
@@ -542,10 +543,11 @@ async fn api_start(
             last_used_seed = this_seed;
             run_params.seed = Some(this_seed);
 
+            let keyframes = Arc::new(run_params.build_morph_keyframes(this_seed));
             state_cl.logger.log(
                 "GEN_START",
                 &format!(
-                    "Run #{} [batch {}/{}] | seed={} | iters={} | threads={} | clear_prev={} | drift={} | settings={}",
+                    "Run #{} [batch {}/{}] | seed={} | iters={} | threads={} | clear_prev={} | morph_keyframes={} | settings={}",
                     run_seq + 1,
                     batch_idx,
                     batch_total,
@@ -553,8 +555,8 @@ async fn api_start(
                     run_params.total_iterations,
                     run_params.emitter_count,
                     run_params.clear_canvas,
-                    run_params.live_drift.enabled,
-                    serde_json::to_string(&run_params).unwrap_or_default()
+                    keyframes.len(),
+                    serde_json::to_string(&*keyframes).unwrap_or_default()
                 ),
             );
 
@@ -588,8 +590,9 @@ async fn api_start(
             let telem_worker = Arc::clone(&telem);
             let total_iters = run_params.total_iterations;
 
+            let kf_worker = Arc::clone(&keyframes);
             let mut worker_handle = tokio::task::spawn_blocking(move || {
-                execute_generation_run(canvas_worker, run_params, cancel_worker, telem_worker);
+                execute_generation_run(canvas_worker, run_params, kf_worker, cancel_worker, telem_worker);
             });
 
             let run_start = Instant::now();

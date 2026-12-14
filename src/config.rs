@@ -46,7 +46,13 @@ fn default_jump_mult() -> f64 {
     12.0
 }
 fn default_drift_rate() -> f64 {
-    0.25
+    0.20
+}
+fn default_keyframe_count() -> usize {
+    4
+}
+fn default_loop_cycles() -> usize {
+    1
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -128,6 +134,20 @@ impl Default for FractalConfig {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
+pub enum MorphEasing {
+    Linear,
+    Smoothstep,
+    HoldSnap,
+}
+
+impl Default for MorphEasing {
+    fn default() -> Self {
+        Self::Smoothstep
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
 pub enum DriftWaveform {
     RandomWalk,
     SineWave,
@@ -144,19 +164,28 @@ impl Default for DriftWaveform {
 pub struct LiveDriftConfig {
     #[serde(default)]
     pub enabled: bool,
+    #[serde(default = "default_keyframe_count")]
+    pub keyframe_count: usize, // 2..=32 distinct parameter sets generated & morphed across the run
+    #[serde(default = "default_loop_cycles")]
+    pub loop_cycles: usize, // How many times to cycle through the keyframe sequence
+    #[serde(default)]
+    pub easing: MorphEasing,
     #[serde(default = "default_drift_rate")]
-    pub rate: f64, // 0.01 .. 2.0 speed of parameter drift
+    pub rate: f64, // Micro-jitter intensity layered on top of keyframe morphing (0.0 = pure keyframe morph)
     #[serde(default)]
     pub waveform: DriftWaveform,
     #[serde(default)]
-    pub targets: Vec<String>, // Parameter keys selected via checkboxes
+    pub targets: Vec<String>,
 }
 
 impl Default for LiveDriftConfig {
     fn default() -> Self {
         Self {
             enabled: false,
-            rate: 0.25,
+            keyframe_count: 4,
+            loop_cycles: 1,
+            easing: MorphEasing::Smoothstep,
+            rate: 0.15,
             waveform: DriftWaveform::RandomWalk,
             targets: vec![
                 "segment_length".into(),
@@ -267,8 +296,7 @@ impl Default for RadiusVectorParams {
 }
 
 impl FractalConfig {
-    pub fn randomized_chain() -> Self {
-        let mut rng = ChaCha8Rng::from_entropy();
+    pub fn randomized_chain_with_rng(rng: &mut ChaCha8Rng) -> Self {
         let anchors = [
             FractalAnchorMode::End,
             FractalAnchorMode::Start,
@@ -324,16 +352,20 @@ impl FractalConfig {
             operators,
         }
     }
+
+    pub fn randomized_chain() -> Self {
+        let mut rng = ChaCha8Rng::from_entropy();
+        Self::randomized_chain_with_rng(&mut rng)
+    }
 }
 
 impl RadiusVectorParams {
-    pub fn randomized(
+    pub fn randomized_with_rng(
+        rng: &mut ChaCha8Rng,
         keep_iterations_and_batch: Option<(u64, usize)>,
         keep_drift: Option<LiveDriftConfig>,
     ) -> Self {
-        let mut rng = ChaCha8Rng::from_entropy();
         let new_seed: u64 = rng.gen();
-
         let hue_start = rng.gen_range(0.0..360.0);
         let hue_span = rng.gen_range(45.0..360.0);
         let (total_iterations, batch_count) =
@@ -394,7 +426,7 @@ impl RadiusVectorParams {
                 max_x: 900.0,
                 max_y: 700.0,
             },
-            fractal: FractalConfig::randomized_chain(),
+            fractal: FractalConfig::randomized_chain_with_rng(rng),
             live_drift: keep_drift.unwrap_or_default(),
             seed: Some(new_seed),
             auto_advance_seed: true,
@@ -402,6 +434,111 @@ impl RadiusVectorParams {
             batch_count,
             clear_canvas: true,
         }
+    }
+
+    pub fn randomized(
+        keep_iterations_and_batch: Option<(u64, usize)>,
+        keep_drift: Option<LiveDriftConfig>,
+    ) -> Self {
+        let mut rng = ChaCha8Rng::from_entropy();
+        Self::randomized_with_rng(&mut rng, keep_iterations_and_batch, keep_drift)
+    }
+
+    /// Generates K parameter keyframes for mid-generation morphing, varying ONLY checked target parameters
+    pub fn build_morph_keyframes(&self, seed: u64) -> Vec<RadiusVectorParams> {
+        let count = self.live_drift.keyframe_count.clamp(2, 32);
+        let mut keyframes = Vec::with_capacity(count);
+        keyframes.push(self.clone()); // Keyframe #0 is always the user's starting setup
+
+        if !self.live_drift.enabled || self.live_drift.targets.is_empty() {
+            return keyframes;
+        }
+
+        let mut rng = ChaCha8Rng::seed_from_u64(seed ^ 0xA5A5_5A5A_1234_5678);
+
+        for _ in 1..count {
+            let rnd_full = Self::randomized_with_rng(
+                &mut rng,
+                Some((self.total_iterations, self.batch_count)),
+                None,
+            );
+            let mut kf = self.clone();
+
+            for target in &self.live_drift.targets {
+                match target.as_str() {
+                    "segment_length" => kf.segment_length = rnd_full.segment_length,
+                    "length_determinism" => kf.length_determinism = rnd_full.length_determinism,
+                    "direction_continuity" => {
+                        kf.direction_continuity = rnd_full.direction_continuity
+                    }
+                    "angular_curl_deg" => kf.angular_curl_deg = rnd_full.angular_curl_deg,
+                    "domain_warp_strength" => {
+                        kf.domain_warp_strength = rnd_full.domain_warp_strength
+                    }
+                    "domain_warp_scale" => kf.domain_warp_scale = rnd_full.domain_warp_scale,
+                    "jump_probability" => kf.jump_probability = rnd_full.jump_probability,
+                    "jump_multiplier" => kf.jump_multiplier = rnd_full.jump_multiplier,
+                    "color_transition_pixels" => {
+                        kf.color_transition_pixels = rnd_full.color_transition_pixels
+                    }
+                    "hue_range" => kf.hue_range_deg = rnd_full.hue_range_deg,
+                    "stroke_width" => kf.stroke_width = rnd_full.stroke_width,
+                    "opacity" => kf.opacity = rnd_full.opacity,
+                    "fractal_subpath" => {
+                        kf.fractal.subpath_length = rnd_full.fractal.subpath_length
+                    }
+                    "fractal_scale" => {
+                        if let (Some(dst), Some(src)) = (
+                            kf.fractal.operators.first_mut(),
+                            rnd_full.fractal.operators.first(),
+                        ) {
+                            dst.scale_decay = src.scale_decay;
+                        }
+                    }
+                    "fractal_rotation" => {
+                        if let (Some(dst), Some(src)) = (
+                            kf.fractal.operators.first_mut(),
+                            rnd_full.fractal.operators.first(),
+                        ) {
+                            dst.rotation_deg = src.rotation_deg;
+                            dst.angle_accel = src.angle_accel;
+                        }
+                    }
+                    "fractal_shift" => {
+                        if let (Some(dst), Some(src)) = (
+                            kf.fractal.operators.first_mut(),
+                            rnd_full.fractal.operators.first(),
+                        ) {
+                            dst.shift_x = src.shift_x;
+                            dst.shift_y = src.shift_y;
+                            dst.tangent_shift = src.tangent_shift;
+                            dst.normal_shift = src.normal_shift;
+                        }
+                    }
+                    "fractal_shear" => {
+                        if let (Some(dst), Some(src)) = (
+                            kf.fractal.operators.first_mut(),
+                            rnd_full.fractal.operators.first(),
+                        ) {
+                            dst.shear_x = src.shear_x;
+                        }
+                    }
+                    "fractal_hue" => {
+                        if let (Some(dst), Some(src)) = (
+                            kf.fractal.operators.first_mut(),
+                            rnd_full.fractal.operators.first(),
+                        ) {
+                            dst.hue_shift_deg = src.hue_shift_deg;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+
+            keyframes.push(kf);
+        }
+
+        keyframes
     }
 }
 

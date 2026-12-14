@@ -1,7 +1,7 @@
 use crate::canvas::SparseCanvas;
 use crate::config::{
-    ColorSpaceMode, DriftWaveform, FractalAnchorMode, FractalOpKind, RadiusVectorParams,
-    RectBounds, SpawnMode,
+    ColorSpaceMode, DriftWaveform, FractalAnchorMode, FractalOpKind, MorphEasing,
+    RadiusVectorParams, RectBounds, SpawnMode,
 };
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -144,28 +144,170 @@ fn current_rgba(state: &ColorState, params: &RadiusVectorParams) -> [u8; 4] {
     }
 }
 
-/// Gradually mutates checked parameters in-place while preserving total_iterations
-fn apply_live_drift(
+#[inline]
+fn lerp(a: f64, b: f64, t: f64) -> f64 {
+    a + (b - a) * t
+}
+
+/// Interpolates across the K generated parameter keyframes over [0..1] progress + optional micro-jitter
+fn update_morphed_params(
     params: &mut RadiusVectorParams,
+    keyframes: &[RadiusVectorParams],
     rng: &mut ChaCha8Rng,
     step_idx: u64,
+    total_steps: u64,
     emitter_id: usize,
 ) {
     if !params.live_drift.enabled || params.live_drift.targets.is_empty() {
         return;
     }
-    let rate = params.live_drift.rate.clamp(0.005, 5.0);
-    let phase = (step_idx as f64) * 0.0008 * rate + (emitter_id as f64) * 1.17;
 
-    let mut delta_signal = |rng: &mut ChaCha8Rng, scale: f64| -> f64 {
+    // 1. Keyframe Timeline Interpolation across K sets
+    if keyframes.len() >= 2 && total_steps > 1 {
+        let cycles = (params.live_drift.loop_cycles.max(1)) as f64;
+        let raw_u = ((step_idx as f64) / (total_steps as f64)) * cycles;
+        let u = if cycles > 1.0 {
+            raw_u.fract()
+        } else {
+            raw_u.clamp(0.0, 0.999_999)
+        };
+
+        let segments = (keyframes.len() - 1) as f64;
+        let scaled = u * segments;
+        let seg_idx = (scaled.floor() as usize).min(keyframes.len() - 2);
+        let local_t = (scaled - (seg_idx as f64)).clamp(0.0, 1.0);
+
+        let t = match params.live_drift.easing {
+            MorphEasing::Linear => local_t,
+            MorphEasing::Smoothstep => local_t * local_t * (3.0 - 2.0 * local_t),
+            MorphEasing::HoldSnap => {
+                if local_t < 0.7 {
+                    0.0
+                } else {
+                    let s = (local_t - 0.7) / 0.3;
+                    s * s * (3.0 - 2.0 * s)
+                }
+            }
+        };
+
+        let a = &keyframes[seg_idx];
+        let b = &keyframes[seg_idx + 1];
+
+        for target in &params.live_drift.targets {
+            match target.as_str() {
+                "segment_length" => params.segment_length = lerp(a.segment_length, b.segment_length, t),
+                "length_determinism" => {
+                    params.length_determinism = lerp(a.length_determinism, b.length_determinism, t)
+                }
+                "direction_continuity" => {
+                    params.direction_continuity =
+                        lerp(a.direction_continuity, b.direction_continuity, t)
+                }
+                "angular_curl_deg" => {
+                    params.angular_curl_deg = lerp(a.angular_curl_deg, b.angular_curl_deg, t)
+                }
+                "domain_warp_strength" => {
+                    params.domain_warp_strength =
+                        lerp(a.domain_warp_strength, b.domain_warp_strength, t)
+                }
+                "domain_warp_scale" => {
+                    params.domain_warp_scale = lerp(a.domain_warp_scale, b.domain_warp_scale, t)
+                }
+                "jump_probability" => {
+                    params.jump_probability = lerp(a.jump_probability, b.jump_probability, t)
+                }
+                "jump_multiplier" => {
+                    params.jump_multiplier = lerp(a.jump_multiplier, b.jump_multiplier, t)
+                }
+                "color_transition_pixels" => {
+                    params.color_transition_pixels =
+                        lerp(a.color_transition_pixels, b.color_transition_pixels, t)
+                }
+                "hue_range" => {
+                    params.hue_range_deg.0 = lerp(a.hue_range_deg.0, b.hue_range_deg.0, t);
+                    params.hue_range_deg.1 = lerp(a.hue_range_deg.1, b.hue_range_deg.1, t);
+                }
+                "stroke_width" => params.stroke_width = lerp(a.stroke_width, b.stroke_width, t),
+                "opacity" => params.opacity = lerp(a.opacity, b.opacity, t),
+                "fractal_subpath" => {
+                    params.fractal.subpath_length = lerp(
+                        a.fractal.subpath_length as f64,
+                        b.fractal.subpath_length as f64,
+                        t,
+                    )
+                    .round()
+                    .max(2.0) as usize;
+                }
+                "fractal_scale" => {
+                    if let (Some(dst), Some(oa), Some(ob)) = (
+                        params.fractal.operators.first_mut(),
+                        a.fractal.operators.first(),
+                        b.fractal.operators.first(),
+                    ) {
+                        dst.scale_decay = lerp(oa.scale_decay, ob.scale_decay, t);
+                    }
+                }
+                "fractal_rotation" => {
+                    if let (Some(dst), Some(oa), Some(ob)) = (
+                        params.fractal.operators.first_mut(),
+                        a.fractal.operators.first(),
+                        b.fractal.operators.first(),
+                    ) {
+                        dst.rotation_deg = lerp(oa.rotation_deg, ob.rotation_deg, t);
+                        dst.angle_accel = lerp(oa.angle_accel, ob.angle_accel, t);
+                    }
+                }
+                "fractal_shift" => {
+                    if let (Some(dst), Some(oa), Some(ob)) = (
+                        params.fractal.operators.first_mut(),
+                        a.fractal.operators.first(),
+                        b.fractal.operators.first(),
+                    ) {
+                        dst.shift_x = lerp(oa.shift_x, ob.shift_x, t);
+                        dst.shift_y = lerp(oa.shift_y, ob.shift_y, t);
+                        dst.tangent_shift = lerp(oa.tangent_shift, ob.tangent_shift, t);
+                        dst.normal_shift = lerp(oa.normal_shift, ob.normal_shift, t);
+                    }
+                }
+                "fractal_shear" => {
+                    if let (Some(dst), Some(oa), Some(ob)) = (
+                        params.fractal.operators.first_mut(),
+                        a.fractal.operators.first(),
+                        b.fractal.operators.first(),
+                    ) {
+                        dst.shear_x = lerp(oa.shear_x, ob.shear_x, t);
+                    }
+                }
+                "fractal_hue" => {
+                    if let (Some(dst), Some(oa), Some(ob)) = (
+                        params.fractal.operators.first_mut(),
+                        a.fractal.operators.first(),
+                        b.fractal.operators.first(),
+                    ) {
+                        dst.hue_shift_deg = lerp(oa.hue_shift_deg, ob.hue_shift_deg, t);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // 2. Optional micro-jitter layered on top if rate > 0
+    let rate = params.live_drift.rate.clamp(0.0, 5.0);
+    if rate <= 0.0001 {
+        return;
+    }
+
+    let phase = (step_idx as f64) * 0.0008 * rate + (emitter_id as f64) * 1.17;
+    let mut jitter = |rng: &mut ChaCha8Rng, scale: f64| -> f64 {
         match params.live_drift.waveform {
-            DriftWaveform::RandomWalk => rng.gen_range(-1.0..1.0) * scale * 0.15 * rate,
+            DriftWaveform::RandomWalk => rng.gen_range(-1.0..1.0) * scale * 0.12 * rate,
             DriftWaveform::SineWave => phase.sin() * scale * 0.08 * rate,
             DriftWaveform::ChaoticPulse => {
                 if rng.gen_bool(0.08) {
-                    rng.gen_range(-1.0..1.0) * scale * 0.45 * rate
+                    rng.gen_range(-1.0..1.0) * scale * 0.40 * rate
                 } else {
-                    rng.gen_range(-1.0..1.0) * scale * 0.04 * rate
+                    rng.gen_range(-1.0..1.0) * scale * 0.03 * rate
                 }
             }
         }
@@ -174,85 +316,29 @@ fn apply_live_drift(
     for target in &params.live_drift.targets {
         match target.as_str() {
             "segment_length" => {
-                params.segment_length =
-                    (params.segment_length + delta_signal(rng, 8.0)).clamp(1.0, 400.0);
+                params.segment_length = (params.segment_length + jitter(rng, 6.0)).clamp(1.0, 500.0);
             }
             "length_determinism" => {
                 params.length_determinism =
-                    (params.length_determinism + delta_signal(rng, 0.25)).clamp(0.0, 1.0);
+                    (params.length_determinism + jitter(rng, 0.2)).clamp(0.0, 1.0);
             }
             "direction_continuity" => {
                 params.direction_continuity =
-                    (params.direction_continuity + delta_signal(rng, 0.25)).clamp(0.02, 0.995);
+                    (params.direction_continuity + jitter(rng, 0.2)).clamp(0.02, 0.995);
             }
             "angular_curl_deg" => {
                 params.angular_curl_deg =
-                    (params.angular_curl_deg + delta_signal(rng, 10.0)).clamp(-90.0, 90.0);
+                    (params.angular_curl_deg + jitter(rng, 8.0)).clamp(-90.0, 90.0);
             }
             "domain_warp_strength" => {
                 params.domain_warp_strength =
-                    (params.domain_warp_strength + delta_signal(rng, 15.0)).clamp(-120.0, 120.0);
-            }
-            "domain_warp_scale" => {
-                params.domain_warp_scale =
-                    (params.domain_warp_scale + delta_signal(rng, 250.0)).clamp(40.0, 5000.0);
-            }
-            "jump_probability" => {
-                params.jump_probability =
-                    (params.jump_probability + delta_signal(rng, 0.005)).clamp(0.0, 0.15);
-            }
-            "jump_multiplier" => {
-                params.jump_multiplier =
-                    (params.jump_multiplier + delta_signal(rng, 10.0)).clamp(1.0, 100.0);
-            }
-            "color_transition_pixels" => {
-                params.color_transition_pixels =
-                    (params.color_transition_pixels + delta_signal(rng, 250.0)).clamp(10.0, 10000.0);
-            }
-            "hue_range" => {
-                let shift = delta_signal(rng, 40.0);
-                params.hue_range_deg.0 = (params.hue_range_deg.0 + shift).rem_euclid(360.0);
-                params.hue_range_deg.1 = (params.hue_range_deg.1 + shift).rem_euclid(360.0);
+                    (params.domain_warp_strength + jitter(rng, 12.0)).clamp(-120.0, 120.0);
             }
             "stroke_width" => {
-                params.stroke_width =
-                    (params.stroke_width + delta_signal(rng, 1.5)).clamp(0.4, 24.0);
+                params.stroke_width = (params.stroke_width + jitter(rng, 1.2)).clamp(0.4, 24.0);
             }
             "opacity" => {
-                params.opacity = (params.opacity + delta_signal(rng, 0.25)).clamp(0.03, 1.0);
-            }
-            "fractal_subpath" => {
-                let cur = params.fractal.subpath_length as f64;
-                params.fractal.subpath_length =
-                    (cur + delta_signal(rng, 8.0)).round().clamp(3.0, 120.0) as usize;
-            }
-            "fractal_scale" => {
-                if let Some(op) = params.fractal.operators.first_mut() {
-                    op.scale_decay = (op.scale_decay + delta_signal(rng, 0.2)).clamp(0.15, 1.35);
-                }
-            }
-            "fractal_rotation" => {
-                if let Some(op) = params.fractal.operators.first_mut() {
-                    op.rotation_deg += delta_signal(rng, 45.0);
-                }
-            }
-            "fractal_shift" => {
-                if let Some(op) = params.fractal.operators.first_mut() {
-                    op.shift_x += delta_signal(rng, 30.0);
-                    op.shift_y += delta_signal(rng, 30.0);
-                    op.tangent_shift += delta_signal(rng, 25.0);
-                    op.normal_shift += delta_signal(rng, 20.0);
-                }
-            }
-            "fractal_shear" => {
-                if let Some(op) = params.fractal.operators.first_mut() {
-                    op.shear_x = (op.shear_x + delta_signal(rng, 0.35)).clamp(-1.5, 1.5);
-                }
-            }
-            "fractal_hue" => {
-                if let Some(op) = params.fractal.operators.first_mut() {
-                    op.hue_shift_deg += delta_signal(rng, 30.0);
-                }
+                params.opacity = (params.opacity + jitter(rng, 0.2)).clamp(0.03, 1.0);
             }
             _ => {}
         }
@@ -320,7 +406,6 @@ fn step_with_reflection(
     (x, y, angle, sub_segments)
 }
 
-/// Evaluates only the enabled stages of the composable fractal operator pipeline
 #[allow(clippy::too_many_arguments)]
 fn render_fractal_pipeline(
     canvas: &SparseCanvas,
@@ -467,6 +552,7 @@ pub struct RunTelemetry {
 pub fn execute_generation_run(
     canvas: Arc<SparseCanvas>,
     params: RadiusVectorParams,
+    keyframes: Arc<Vec<RadiusVectorParams>>,
     cancel_flag: Arc<AtomicBool>,
     telemetry: Arc<RunTelemetry>,
 ) {
@@ -479,6 +565,7 @@ pub fn execute_generation_run(
     for emitter_id in 0..emitters {
         let canvas_cl = Arc::clone(&canvas);
         let mut params_cl = params.clone();
+        let kf_cl = Arc::clone(&keyframes);
         let cancel_cl = Arc::clone(&cancel_flag);
         let telem_cl = Arc::clone(&telemetry);
 
@@ -530,9 +617,16 @@ pub fn execute_generation_run(
                     break;
                 }
 
-                // Gradual live parameter mutation every 256 iterations
-                if params_cl.live_drift.enabled && (step_i & 0xFF == 0) {
-                    apply_live_drift(&mut params_cl, &mut rng, step_i, emitter_id);
+                // Smoothly morph across K generated parameter keyframes + micro-jitter every 128 steps
+                if params_cl.live_drift.enabled && (step_i & 0x7F == 0) {
+                    update_morphed_params(
+                        &mut params_cl,
+                        &kf_cl,
+                        &mut rng,
+                        step_i,
+                        per_thread_iters,
+                        emitter_id,
+                    );
                 }
 
                 let curl_rad = params_cl.angular_curl_deg.to_radians();
