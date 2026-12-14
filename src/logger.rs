@@ -29,7 +29,6 @@ impl GlobalLogger {
         let ts = Local::now().format("%Y-%m-%d %H:%M:%S%.3f");
         let entry = format!("[{}] [{}] {}\n", ts, category, message);
 
-        // Check size limit (50 MB) and rotate if exceeded
         if let Ok(meta) = fs::metadata(&self.log_path) {
             if meta.len() + (entry.len() as u64) > MAX_LOG_BYTES {
                 let _ = fs::remove_file(&self.backup_path);
@@ -46,7 +45,6 @@ impl GlobalLogger {
         }
     }
 
-    /// Reads the tail of the global log file (up to max_bytes) plus current file size stats
     pub fn read_tail(&self, max_bytes: usize) -> (String, u64) {
         let _guard = self.lock.lock();
         let Ok(mut file) = fs::File::open(&self.log_path) else {
@@ -60,7 +58,11 @@ impl GlobalLogger {
         let mut text = String::from_utf8_lossy(&buf).into_owned();
         if start_pos > 0 {
             if let Some(nl) = text.find('\n') {
-                text = format!("... [showing last {} KB of log] ...\n{}", max_bytes / 1024, &text[nl + 1..]);
+                text = format!(
+                    "... [showing last {} KB of log] ...\n{}",
+                    max_bytes / 1024,
+                    &text[nl + 1..]
+                );
             }
         }
         (text, total_size)

@@ -17,7 +17,9 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use canvas::{CanvasBounds, SparseCanvas, TILE_SIZE};
 use chrono::Local;
 use clap::Parser;
-use config::{list_presets, load_preset, save_preset, FractalConfig, LiveDriftConfig, RadiusVectorParams};
+use config::{
+    list_presets, load_preset, save_preset, FractalConfig, LiveDriftConfig, RadiusVectorParams,
+};
 use engine::{execute_generation_run, RunTelemetry};
 use futures_util::{SinkExt, StreamExt};
 use logger::{GlobalLogger, MAX_LOG_BYTES};
@@ -264,13 +266,17 @@ async fn run_headless(args: &CliArgs, logger: &GlobalLogger) {
 
     for i in 1..=count {
         let mut run_params = params.clone();
-        if count > 1 && run_params.seed.is_some() {
-            run_params.seed = Some(run_params.seed.unwrap().wrapping_add(i as u64));
-        }
-        let settings_json = serde_json::to_string(&run_params).unwrap_or_default();
+        let this_seed = run_params
+            .seed
+            .unwrap_or_else(|| rand::thread_rng().gen())
+            .wrapping_add((i - 1) as u64);
+        run_params.seed = Some(this_seed);
+
+        let keyframes = Arc::new(run_params.build_morph_keyframes(this_seed));
+        let settings_json = serde_json::to_string(&*keyframes).unwrap_or_default();
         logger.log(
             "HEADLESS_START",
-            &format!("Batch [{}/{}] | settings={}", i, count, settings_json),
+            &format!("Batch [{}/{}] | seed={} | keyframes={}", i, count, this_seed, settings_json),
         );
 
         let canvas = Arc::new(SparseCanvas::new(run_params.background_rgba));
@@ -284,7 +290,6 @@ async fn run_headless(args: &CliArgs, logger: &GlobalLogger) {
         });
 
         let start = Instant::now();
-        let keyframes = Arc::new(run_params.build_morph_keyframes(run_params.seed.unwrap_or(0)));
         execute_generation_run(Arc::clone(&canvas), run_params, keyframes, cancel, telem);
         let elapsed = start.elapsed();
 
@@ -342,7 +347,11 @@ async fn api_save_preset(
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
     state.logger.log(
         "PRESET_SAVED",
-        &format!("Saved preset '{}' | settings={}", req.name, serde_json::to_string(&req.params).unwrap_or_default()),
+        &format!(
+            "Saved preset '{}' | settings={}",
+            req.name,
+            serde_json::to_string(&req.params).unwrap_or_default()
+        ),
     );
     Ok(Json(list_presets(&state.preset_dir)))
 }
@@ -407,13 +416,20 @@ async fn api_clear(State(state): State<Arc<AppState>>) -> Result<StatusCode, (St
     Ok(StatusCode::OK)
 }
 
-async fn api_open_folder(State(state): State<Arc<AppState>>) -> Result<StatusCode, (StatusCode, String)> {
+async fn api_open_folder(
+    State(state): State<Arc<AppState>>,
+) -> Result<StatusCode, (StatusCode, String)> {
     let abs_path = std::fs::canonicalize(&state.output_dir)
         .unwrap_or_else(|_| state.output_dir.clone());
     Command::new("xdg-open")
         .arg(&abs_path)
         .spawn()
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, format!("Failed to open folder: {}", e)))?;
+        .map_err(|e| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to open folder: {}", e),
+            )
+        })?;
     Ok(StatusCode::OK)
 }
 
@@ -544,6 +560,7 @@ async fn api_start(
             run_params.seed = Some(this_seed);
 
             let keyframes = Arc::new(run_params.build_morph_keyframes(this_seed));
+
             state_cl.logger.log(
                 "GEN_START",
                 &format!(
@@ -560,7 +577,7 @@ async fn api_start(
                 ),
             );
 
-            let active_canvas = if run_params.clear_canvas || batch_total > 1 {
+            let active_canvas = if run_params.clear_canvas {
                 let fresh = Arc::new(SparseCanvas::new(run_params.background_rgba));
                 *state_cl.canvas.write() = Arc::clone(&fresh);
                 state_cl.generation_id.fetch_add(1, Ordering::SeqCst);
@@ -586,13 +603,19 @@ async fn api_start(
             });
 
             let canvas_worker = Arc::clone(&active_canvas);
+            let kf_worker = Arc::clone(&keyframes);
             let cancel_worker = Arc::clone(&cancel);
             let telem_worker = Arc::clone(&telem);
             let total_iters = run_params.total_iterations;
 
-            let kf_worker = Arc::clone(&keyframes);
             let mut worker_handle = tokio::task::spawn_blocking(move || {
-                execute_generation_run(canvas_worker, run_params, kf_worker, cancel_worker, telem_worker);
+                execute_generation_run(
+                    canvas_worker,
+                    run_params,
+                    kf_worker,
+                    cancel_worker,
+                    telem_worker,
+                );
             });
 
             let run_start = Instant::now();

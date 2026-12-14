@@ -1,0 +1,114 @@
+{
+  "total_iterations": 205000,
+  "emitter_count": 550,
+  "spawn_mode": "origin",
+  "spawn_bounds": {
+    "min_x": -600.0,
+    "min_y": -600.0,
+    "max_x": 600.0,
+    "max_y": 600.0
+  },
+  "segment_length": 31.0,
+  "length_determinism": 0.02,
+  "direction_continuity": 0.85,
+  "angular_curl_deg": 0.0,
+  "domain_warp_strength": 16.32,
+  "domain_warp_scale": 1384.0,
+  "jump_probability": 0.0,
+  "jump_multiplier": 10.6,
+  "color_transition_pixels": 1370.0,
+  "color_space": "oklab",
+  "hue_range_deg": [
+    129.0,
+    360.0
+  ],
+  "stroke_width": 3.42,
+  "opacity": 0.58,
+  "background_rgba": [
+    10,
+    12,
+    18,
+    255
+  ],
+  "reflection_enabled": false,
+  "reflection_bounds": {
+    "min_x": -900.0,
+    "min_y": -700.0,
+    "max_x": 900.0,
+    "max_y": 700.0
+  },
+  "fractal": {
+    "enabled": true,
+    "subpath_length": 13,
+    "anchor_mode": "end",
+    "operators": [
+      {
+        "enabled": true,
+        "kind": "glide_mirror",
+        "replica_count": 4,
+        "scale_decay": 0.49594678830564054,
+        "rotation_deg": 90.0,
+        "angle_accel": 1.0,
+        "shift_x": -47.06499993801848,
+        "shift_y": 25.45249611701371,
+        "tangent_shift": 54.368689219079144,
+        "normal_shift": -21.062441494354488,
+        "shear_x": -0.13151888029745085,
+        "mirror_alternate": true,
+        "hue_shift_deg": 12.571691196656488,
+        "opacity_decay": 0.7650026977046591
+      },
+      {
+        "enabled": true,
+        "kind": "glide_mirror",
+        "replica_count": 3,
+        "scale_decay": 0.8480416550203882,
+        "rotation_deg": 120.0,
+        "angle_accel": 1.0,
+        "shift_x": 60.99762876754755,
+        "shift_y": 26.15308238044578,
+        "tangent_shift": 42.22670097087437,
+        "normal_shift": -10.596126538976009,
+        "shear_x": 0.28274927940776634,
+        "mirror_alternate": false,
+        "hue_shift_deg": -30.176109475397013,
+        "opacity_decay": 0.9369082184536442
+      },
+      {
+        "enabled": true,
+        "kind": "linear_shift",
+        "replica_count": 3,
+        "scale_decay": 0.5895121743897146,
+        "rotation_deg": 120.0,
+        "angle_accel": 1.0,
+        "shift_x": 26.042417092884733,
+        "shift_y": -44.73058708660764,
+        "tangent_shift": 39.59029554712955,
+        "normal_shift": 6.484326113950594,
+        "shear_x": -0.11127032777955924,
+        "mirror_alternate": true,
+        "hue_shift_deg": -10.145515825462075,
+        "opacity_decay": 0.9226148179056266
+      }
+    ]
+  },
+  "live_drift": {
+    "enabled": false,
+    "keyframe_count": 4,
+    "loop_cycles": 1,
+    "easing": "smoothstep",
+    "rate": 0.15,
+    "waveform": "random_walk",
+    "targets": [
+      "segment_length",
+      "direction_continuity",
+      "angular_curl_deg",
+      "opacity"
+    ]
+  },
+  "seed": 6502782013972163000,
+  "auto_advance_seed": true,
+  "steps_per_frame_limit": 0,
+  "batch_count": 1,
+  "clear_canvas": true
+}

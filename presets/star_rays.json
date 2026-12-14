@@ -1,0 +1,59 @@
+{
+  "total_iterations": 120000,
+  "emitter_count": 10,
+  "spawn_mode": "origin",
+  "spawn_bounds": { "min_x": -400.0, "min_y": -400.0, "max_x": 400.0, "max_y": 400.0 },
+  "segment_length": 24.0,
+  "length_determinism": 0.9,
+  "direction_continuity": 1.0,
+  "angular_curl_deg": 0.0,
+  "domain_warp_strength": 0.0,
+  "domain_warp_scale": 650.0,
+  "jump_probability": 0.0,
+  "jump_multiplier": 12.0,
+  "color_transition_pixels": 400.0,
+  "color_space": "oklab",
+  "hue_range_deg": [180.0, 320.0],
+  "stroke_width": 1.5,
+  "opacity": 0.75,
+  "background_rgba": [10, 12, 18, 255],
+  "reflection_enabled": true,
+  "reflection_bounds": { "min_x": -900.0, "min_y": -900.0, "max_x": 900.0, "max_y": 900.0 },
+  "fractal": {
+    "enabled": true,
+    "subpath_length": 12,
+    "anchor_mode": "start",
+    "operators": [
+      {
+        "enabled": true,
+        "kind": "spiral_rotate",
+        "replica_count": 5,
+        "scale_decay": 0.78,
+        "rotation_deg": 72.0,
+        "angle_accel": 1.0,
+        "shift_x": 0.0,
+        "shift_y": 0.0,
+        "tangent_shift": 0.0,
+        "normal_shift": 0.0,
+        "shear_x": 0.0,
+        "mirror_alternate": false,
+        "hue_shift_deg": 15.0,
+        "opacity_decay": 0.85
+      }
+    ]
+  },
+  "live_drift": {
+    "enabled": false,
+    "keyframe_count": 4,
+    "loop_cycles": 1,
+    "easing": "smoothstep",
+    "rate": 0.0,
+    "waveform": "random_walk",
+    "targets": []
+  },
+  "seed": null,
+  "auto_advance_seed": true,
+  "steps_per_frame_limit": 0,
+  "batch_count": 1,
+  "clear_canvas": true
+}

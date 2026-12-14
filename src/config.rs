@@ -46,7 +46,7 @@ fn default_jump_mult() -> f64 {
     12.0
 }
 fn default_drift_rate() -> f64 {
-    0.20
+    0.15
 }
 fn default_keyframe_count() -> usize {
     4
@@ -165,13 +165,13 @@ pub struct LiveDriftConfig {
     #[serde(default)]
     pub enabled: bool,
     #[serde(default = "default_keyframe_count")]
-    pub keyframe_count: usize, // 2..=32 distinct parameter sets generated & morphed across the run
+    pub keyframe_count: usize,
     #[serde(default = "default_loop_cycles")]
-    pub loop_cycles: usize, // How many times to cycle through the keyframe sequence
+    pub loop_cycles: usize,
     #[serde(default)]
     pub easing: MorphEasing,
     #[serde(default = "default_drift_rate")]
-    pub rate: f64, // Micro-jitter intensity layered on top of keyframe morphing (0.0 = pure keyframe morph)
+    pub rate: f64,
     #[serde(default)]
     pub waveform: DriftWaveform,
     #[serde(default)]
@@ -444,11 +444,10 @@ impl RadiusVectorParams {
         Self::randomized_with_rng(&mut rng, keep_iterations_and_batch, keep_drift)
     }
 
-    /// Generates K parameter keyframes for mid-generation morphing, varying ONLY checked target parameters
     pub fn build_morph_keyframes(&self, seed: u64) -> Vec<RadiusVectorParams> {
         let count = self.live_drift.keyframe_count.clamp(2, 32);
         let mut keyframes = Vec::with_capacity(count);
-        keyframes.push(self.clone()); // Keyframe #0 is always the user's starting setup
+        keyframes.push(self.clone());
 
         if !self.live_drift.enabled || self.live_drift.targets.is_empty() {
             return keyframes;

@@ -149,7 +149,6 @@ fn lerp(a: f64, b: f64, t: f64) -> f64 {
     a + (b - a) * t
 }
 
-/// Interpolates across the K generated parameter keyframes over [0..1] progress + optional micro-jitter
 fn update_morphed_params(
     params: &mut RadiusVectorParams,
     keyframes: &[RadiusVectorParams],
@@ -162,7 +161,6 @@ fn update_morphed_params(
         return;
     }
 
-    // 1. Keyframe Timeline Interpolation across K sets
     if keyframes.len() >= 2 && total_steps > 1 {
         let cycles = (params.live_drift.loop_cycles.max(1)) as f64;
         let raw_u = ((step_idx as f64) / (total_steps as f64)) * cycles;
@@ -195,9 +193,12 @@ fn update_morphed_params(
 
         for target in &params.live_drift.targets {
             match target.as_str() {
-                "segment_length" => params.segment_length = lerp(a.segment_length, b.segment_length, t),
+                "segment_length" => {
+                    params.segment_length = lerp(a.segment_length, b.segment_length, t)
+                }
                 "length_determinism" => {
-                    params.length_determinism = lerp(a.length_determinism, b.length_determinism, t)
+                    params.length_determinism =
+                        lerp(a.length_determinism, b.length_determinism, t)
                 }
                 "direction_continuity" => {
                     params.direction_continuity =
@@ -227,7 +228,9 @@ fn update_morphed_params(
                     params.hue_range_deg.0 = lerp(a.hue_range_deg.0, b.hue_range_deg.0, t);
                     params.hue_range_deg.1 = lerp(a.hue_range_deg.1, b.hue_range_deg.1, t);
                 }
-                "stroke_width" => params.stroke_width = lerp(a.stroke_width, b.stroke_width, t),
+                "stroke_width" => {
+                    params.stroke_width = lerp(a.stroke_width, b.stroke_width, t)
+                }
                 "opacity" => params.opacity = lerp(a.opacity, b.opacity, t),
                 "fractal_subpath" => {
                     params.fractal.subpath_length = lerp(
@@ -292,14 +295,13 @@ fn update_morphed_params(
         }
     }
 
-    // 2. Optional micro-jitter layered on top if rate > 0
     let rate = params.live_drift.rate.clamp(0.0, 5.0);
     if rate <= 0.0001 {
         return;
     }
 
     let phase = (step_idx as f64) * 0.0008 * rate + (emitter_id as f64) * 1.17;
-    let mut jitter = |rng: &mut ChaCha8Rng, scale: f64| -> f64 {
+    let jitter = |rng: &mut ChaCha8Rng, scale: f64| -> f64 {
         match params.live_drift.waveform {
             DriftWaveform::RandomWalk => rng.gen_range(-1.0..1.0) * scale * 0.12 * rate,
             DriftWaveform::SineWave => phase.sin() * scale * 0.08 * rate,
@@ -316,7 +318,8 @@ fn update_morphed_params(
     for target in &params.live_drift.targets {
         match target.as_str() {
             "segment_length" => {
-                params.segment_length = (params.segment_length + jitter(rng, 6.0)).clamp(1.0, 500.0);
+                params.segment_length =
+                    (params.segment_length + jitter(rng, 6.0)).clamp(1.0, 500.0);
             }
             "length_determinism" => {
                 params.length_determinism =
@@ -617,7 +620,6 @@ pub fn execute_generation_run(
                     break;
                 }
 
-                // Smoothly morph across K generated parameter keyframes + micro-jitter every 128 steps
                 if params_cl.live_drift.enabled && (step_i & 0x7F == 0) {
                     update_morphed_params(
                         &mut params_cl,

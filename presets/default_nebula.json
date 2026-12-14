@@ -78,7 +78,10 @@
   },
   "live_drift": {
     "enabled": false,
-    "rate": 0.25,
+    "keyframe_count": 4,
+    "loop_cycles": 1,
+    "easing": "smoothstep",
+    "rate": 0.15,
     "waveform": "random_walk",
     "targets": [
       "segment_length",

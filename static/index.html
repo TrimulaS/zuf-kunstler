@@ -202,6 +202,18 @@
     color: #c9d4ea; font-family: monospace; font-size: 11.5px; line-height: 1.45;
     white-space: pre-wrap; word-break: break-all;
   }
+
+  /* On-Demand Key-Gated Inspector Tooltip */
+  #hint-popover {
+    position: fixed; display: none; max-width: 310px;
+    background: rgba(16, 19, 28, 0.96); backdrop-filter: blur(10px);
+    border: 1px solid var(--accent); border-radius: 8px;
+    padding: 9px 12px; color: var(--text); font-size: 11.5px; line-height: 1.45;
+    box-shadow: 0 10px 28px rgba(0,0,0,0.65); z-index: 100; pointer-events: none;
+  }
+  #hint-popover strong { color: var(--accent); display: block; margin-bottom: 3px; font-size: 12px; }
+  #hint-popover .hint-key { color: var(--muted); font-size: 10px; margin-top: 5px; display: block; }
+  button.active-hint { background: var(--accent); border-color: var(--accent); color: #fff; }
 </style>
 </head>
 <body>
@@ -211,6 +223,7 @@
     <h1>PROCGEN STUDIO</h1>
     <div class="header-actions">
       <button id="btn-toggle-all" title="Collapse or expand all sections">Fold</button>
+      <button id="btn-hint-mode" title="Toggle inspector hints (or hold Alt / Shift while hovering)">? Hints</button>
       <button id="btn-logs" title="View global application & generation log (50MB rotating)">📜 Log</button>
       <button id="btn-randomize" title="Generate random harmonious parameters & seed">🎲 Random</button>
     </div>
@@ -591,7 +604,99 @@
   </div>
 </div>
 
+
+<div id="hint-popover"></div>
 <script>
+const HINTS_DB = {
+  "total_iterations": ["Total Iterations", "Total line steps divided evenly across all active emitter threads. Higher values increase density and detail."],
+  "emitter_count": ["Threads / Emitters", "Number of concurrent walkers drawing in parallel across CPU cores. In star mode, sets the number of primary rays."],
+  "spawn_mode": ["Spawn Mode", "Origin (0,0) launches all walkers from the center; Random in Bounds scatters starting points inside ±Spawn X/Y."],
+  "seed": ["Master Seed", "64-bit deterministic RNG seed. Leave blank for random entropy, or enter a number to reproduce an exact structure."],
+  "auto_advance_seed": ["Auto-Advance Seed", "When checked, each click of Generate hashes the seed forward so repeated runs create fresh variations instead of identical paths."],
+  "batch_count": ["Batch Image Count", "Generates N sequential images automatically into ./renders. Respects the Clear Previous Drawing checkbox between runs."],
+  "steps_per_frame_limit": ["Speed Limit (Steps/Frame)", "0 = uncapped hardware speed. Set to 500–5000 to throttle speed and watch structures grow in slow motion."],
+  "drift_enabled": ["Multi-Set Morphing", "Generates K distinct parameter sets at run start and smoothly interpolates checked parameters across 0..100% progress."],
+  "drift_keyframes": ["Generated Sets (Keyframes)", "Number of distinct parameter states generated across the run timeline (Set #0 is your current UI configuration)."],
+  "drift_cycles": ["Loop Cycles", "How many times the morphing sequence repeats from start to finish within a single image."],
+  "drift_easing": ["Morph Curve", "Smooth S-Curve dwells near each set before transitioning; Linear crossfades steadily; Hold + Snap holds 70% then snaps."],
+  "drift_rate": ["Micro-Jitter Intensity", "Adds continuous organic drift on top of keyframe morphing. Set to 0 for pure deterministic interpolation."],
+  "segment_length": ["Segment Length n (px)", "Maximum step length in pixels per iteration. Unbounded numeric field allows large architectural sweeps."],
+  "length_determinism": ["Length Determinism c (0..1)", "0.0 = completely random length in [0..n]; 1.0 = strictly constant length n every single step."],
+  "direction_continuity": ["Direction Continuity (0..1)", "0.0 = completely random 360° turn every step; 1.0 = zero random turn (straight laser rays)."],
+  "angular_curl_deg": ["Angular Curl (deg/step)", "Constant turning bias added every step. 0.0 = straight lines; non-zero values bend paths into spirals and ribbons."],
+  "domain_warp_strength": ["Spatial Flow Warp (deg)", "Deflects walker angles using a 2D trigonometric flow field based on (x,y) position. Set to 0 for straight geometric rays."],
+  "domain_warp_scale": ["Flow Warp Wavelength (px)", "Spatial size of the flow field waves in pixels. Larger values create broad sweeping currents."],
+  "jump_probability": ["Long-Range Jump Prob", "Probability per step (0..0.5) that a walker leaps to a distant coordinate, breaking circular origin clustering."],
+  "jump_multiplier": ["Jump Length Multiplier", "Distance multiplier relative to Segment Length n when a long-range jump triggers."],
+  "color_transition_pixels": ["Color Shift Period n1 (px)", "Distance in pixels a walker travels before smoothly completing a transition to a new target color."],
+  "color_space": ["Color Interpolation Space", "Oklab interpolates perceptually without muddy gray midpoints; Linear RGB mixes raw RGB channels."],
+  "hue_min": ["Hue Range Min / Max (°)", "Restricts randomly chosen target colors to a specific arc of the 360° color wheel."],
+  "stroke_width": ["Stroke Width (px)", "Anti-aliased capsule thickness in pixels. Supports fractional values (e.g., 0.75) and thick brush widths."],
+  "opacity": ["Stroke Opacity (0..1)", "1.0 = solid overwrite without blending; 0.5 = 50/50 alpha blend; lower values build luminous translucent glazes."],
+  "reflection_enabled": ["Boundary Reflection", "Confines walkers inside the ±Half-Width/Height box, bouncing rays inward with angle of incidence = angle of reflection."],
+  "fractal_enabled": ["Fractal Operator Pipeline", "Replicates every completed sub-path of M segments through a chain of up to 4 geometric & color operators."],
+  "subpath_length": ["Sub-Path Steps M", "Number of consecutive segments recorded before triggering the fractal replication chain."],
+  "anchor_mode": ["Anchor Attachment", "Where replicas attach: Sub-Path End (tip branching), Start (radial star bursts), Midpoint, or Distributed Along Path."],
+  "clear_canvas": ["Clear Previous Drawing", "Checked = start on a blank canvas; Unchecked = layer new single or batch runs directly over existing artwork."]
+};
+
+let hintSticky = false;
+let altHeld = false;
+let lastMouse = { x: 0, y: 0 };
+const hintPop = document.getElementById("hint-popover");
+
+function updateHintDisplay() {
+  if (!hintSticky && !altHeld) {
+    hintPop.style.display = "none";
+    return;
+  }
+  const el = document.elementFromPoint(lastMouse.x, lastMouse.y);
+  if (!el) { hintPop.style.display = "none"; return; }
+  const target = el.closest("[id], [data-field]");
+  let info = null;
+  if (target) {
+    const key = target.id ? target.id.replace(/^s_/, "") : target.dataset.field;
+    if (HINTS_DB[key]) info = HINTS_DB[key];
+    else if (target.closest(".op-card")) {
+      info = ["Chained Fractal Stage", "Transforms the sub-path (or previous stage output) via Spiral Rotate, Linear Shift, Path-Tangent Shift, or Glide Mirror. Toggle checkbox to bypass."];
+    }
+  }
+  if (!info) {
+    hintPop.style.display = "none";
+    return;
+  }
+  hintPop.innerHTML = `<strong>${info[0]}</strong>${info[1]}<span class="hint-key">${hintSticky ? "Click "? Hints" again to hide" : "Release Alt/Shift to hide"}</span>`;
+  hintPop.style.display = "block";
+  const left = Math.min(lastMouse.x + 14, window.innerWidth - 330);
+  const top = Math.min(lastMouse.y + 14, window.innerHeight - 130);
+  hintPop.style.left = left + "px";
+  hintPop.style.top = top + "px";
+}
+
+window.addEventListener("mousemove", (e) => {
+  lastMouse = { x: e.clientX, y: e.clientY };
+  if (hintSticky || altHeld) updateHintDisplay();
+});
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Alt" || e.key === "Shift") {
+    altHeld = true;
+    updateHintDisplay();
+  }
+});
+window.addEventListener("keyup", (e) => {
+  if (e.key === "Alt" || e.key === "Shift") {
+    altHeld = false;
+    updateHintDisplay();
+  }
+});
+window.addEventListener("blur", () => { altHeld = false; updateHintDisplay(); });
+
+document.getElementById("btn-hint-mode").onclick = (e) => {
+  hintSticky = !hintSticky;
+  e.target.classList.toggle("active-hint", hintSticky);
+  updateHintDisplay();
+};
+
 const canvas = document.getElementById('viewport');
 const ctx = canvas.getContext('2d');
 
