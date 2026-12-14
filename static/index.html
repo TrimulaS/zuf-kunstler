@@ -21,7 +21,7 @@
 
   /* Left Control Sidebar */
   #sidebar {
-    width: 390px; min-width: 260px; max-width: 720px; background: var(--panel-bg);
+    width: 400px; min-width: 260px; max-width: 760px; background: var(--panel-bg);
     display: flex; flex-direction: column; height: 100vh; z-index: 10; flex-shrink: 0;
   }
 
@@ -34,11 +34,11 @@
   #splitter:hover, #splitter.dragging { background: var(--accent); }
 
   .sidebar-header {
-    padding: 12px 14px; border-bottom: 1px solid var(--border);
-    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 11px 13px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 5px;
   }
-  .sidebar-header h1 { font-size: 14px; font-weight: 700; letter-spacing: 0.4px; }
-  .header-actions { display: flex; gap: 5px; }
+  .sidebar-header h1 { font-size: 13.5px; font-weight: 700; letter-spacing: 0.4px; }
+  .header-actions { display: flex; gap: 4px; flex-wrap: wrap; }
   .scroll-controls { flex: 1; overflow-y: auto; padding: 10px 12px 20px; }
 
   /* Collapsible Accordion Groups */
@@ -85,17 +85,33 @@
   /* Fractal Stage Card */
   .op-card {
     background: #12151e; border: 1px solid var(--border); border-radius: 6px;
-    padding: 8px 10px; margin-bottom: 8px;
+    padding: 8px 10px; margin-bottom: 8px; transition: opacity 0.15s;
   }
+  .op-card.disabled-stage { opacity: 0.48; }
   .op-card-header {
     display: flex; justify-content: space-between; align-items: center;
     margin-bottom: 8px; padding-bottom: 5px; border-bottom: 1px solid #222736;
   }
-  .op-card-title { font-size: 11px; font-weight: 700; color: #b7c2dc; }
+  .op-card-title { font-size: 11.5px; font-weight: 700; color: #b7c2dc; display: flex; align-items: center; gap: 7px; cursor: pointer; }
+
+  /* Live Drift Parameter Checklist Box */
+  .drift-templates { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  .drift-templates button { padding: 3px 7px; font-size: 10.5px; }
+  .drift-listbox {
+    max-height: 175px; overflow-y: auto; background: #0d0f14;
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px;
+  }
+  .drift-item {
+    display: flex; align-items: center; gap: 8px; padding: 4px 4px;
+    font-size: 11.5px; color: var(--text); border-bottom: 1px solid #181c26; cursor: pointer;
+  }
+  .drift-item:last-child { border-bottom: none; }
+  .drift-item:hover { background: #161b26; }
+  .drift-tag { margin-left: auto; font-size: 9.5px; color: var(--muted); font-family: monospace; }
 
   button {
     background: #232836; color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 5px 9px; font-size: 11.5px; font-weight: 600;
+    border-radius: 6px; padding: 5px 8px; font-size: 11.5px; font-weight: 600;
     cursor: pointer; transition: 0.15s;
   }
   button:hover { background: #2e3547; }
@@ -106,7 +122,7 @@
   button:disabled { opacity: 0.45; cursor: not-allowed; }
 
   .sidebar-footer {
-    padding: 10px 12px; border-top: 1px solid var(--border); background: var(--panel-bg);
+    padding: 9px 12px; border-top: 1px solid var(--border); background: var(--panel-bg);
     display: flex; flex-direction: column; gap: 7px;
   }
   .layer-toggle-row {
@@ -165,6 +181,27 @@
   .progress-fill.batch { background: var(--success); }
   #batch-bar-wrap { display: none; margin-top: 6px; }
   .bar-label { font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; margin-top: 4px; }
+
+  /* Global Log Modal */
+  #log-modal {
+    display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72);
+    z-index: 50; align-items: center; justify-content: center; padding: 24px;
+  }
+  #log-modal.open { display: flex; }
+  .log-dialog {
+    width: min(980px, 95vw); height: min(760px, 88vh); background: var(--panel-bg);
+    border: 1px solid var(--border); border-radius: 10px; display: flex; flex-direction: column;
+    overflow: hidden; box-shadow: 0 12px 40px rgba(0,0,0,0.6);
+  }
+  .log-header {
+    padding: 12px 16px; border-bottom: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .log-content {
+    flex: 1; overflow-y: auto; padding: 12px 14px; background: #090b10;
+    color: #c9d4ea; font-family: monospace; font-size: 11.5px; line-height: 1.45;
+    white-space: pre-wrap; word-break: break-all;
+  }
 </style>
 </head>
 <body>
@@ -173,23 +210,28 @@
   <div class="sidebar-header">
     <h1>PROCGEN STUDIO</h1>
     <div class="header-actions">
-      <button id="btn-toggle-all" title="Collapse or expand all parameter sections">Fold All</button>
-      <button id="btn-randomize" title="Generate random harmonious parameters & seed">🎲 Randomize</button>
+      <button id="btn-toggle-all" title="Collapse or expand all sections">Fold</button>
+      <button id="btn-logs" title="View global application & generation log (50MB rotating)">📜 Log</button>
+      <button id="btn-randomize" title="Generate random harmonious parameters & seed">🎲 Random</button>
     </div>
   </div>
 
   <div class="scroll-controls">
-    <!-- Presets -->
+    <!-- Presets & Settings Persistence -->
     <details class="group" open>
-      <summary>Presets</summary>
+      <summary>Presets &amp; Settings</summary>
       <div class="group-body">
         <div class="row-inline">
           <select id="preset-select"></select>
           <button id="btn-load-preset">Load</button>
         </div>
-        <div class="row-inline" style="margin-bottom:0;">
+        <div class="row-inline">
           <input type="text" id="preset-name" placeholder="New preset name..." />
-          <button id="btn-save-preset">Save</button>
+          <button id="btn-save-preset">Save As</button>
+        </div>
+        <div class="grid-2" style="margin-bottom:0;">
+          <button id="btn-quick-save-settings" title="Save current configuration as default session settings">💾 Save Settings</button>
+          <button id="btn-quick-load-settings" title="Restore last saved session settings">↩ Restore Saved</button>
         </div>
       </div>
     </details>
@@ -200,7 +242,7 @@
       <div class="group-body">
         <div class="grid-2">
           <div class="row">
-            <label>Iterations</label>
+            <label>Iterations (Fixed)</label>
             <input type="number" id="total_iterations" value="250000" min="1" step="10000" />
           </div>
           <div class="row">
@@ -241,6 +283,44 @@
             <input type="number" id="steps_per_frame_limit" value="0" min="0" step="500" />
           </div>
         </div>
+      </div>
+    </details>
+
+    <!-- Live Gradual Parameter Drift During Generation -->
+    <details class="group">
+      <summary>Live Parameter Drift (While Drawing)</summary>
+      <div class="group-body">
+        <div class="row-inline">
+          <label for="drift_enabled" style="margin:0; color:var(--text); cursor:pointer;">
+            Enable Gradual Drift (keeps Iterations fixed)
+          </label>
+          <input type="checkbox" id="drift_enabled" />
+        </div>
+        <div class="grid-2">
+          <div class="row">
+            <label>Drift Speed</label>
+            <input type="number" id="drift_rate" value="0.25" min="0.01" max="5" step="0.05" />
+          </div>
+          <div class="row">
+            <label>Mutation Pattern</label>
+            <select id="drift_waveform">
+              <option value="random_walk">Smooth Random Walk</option>
+              <option value="sine_wave">Sine Wave Oscillation</option>
+              <option value="chaotic_pulse">Chaotic Burst Pulse</option>
+            </select>
+          </div>
+        </div>
+        <label>Selection Templates:</label>
+        <div class="drift-templates">
+          <button type="button" data-tpl="all">All</button>
+          <button type="button" data-tpl="none">None</button>
+          <button type="button" data-tpl="random">🎲 Random</button>
+          <button type="button" data-tpl="geometry">Geometry</button>
+          <button type="button" data-tpl="color">Color &amp; Stroke</button>
+          <button type="button" data-tpl="flow">Flow &amp; Warp</button>
+          <button type="button" data-tpl="fractal">Fractal</button>
+        </div>
+        <div class="drift-listbox" id="drift-listbox"></div>
       </div>
     </details>
 
@@ -475,6 +555,24 @@
   </div>
 </main>
 
+<!-- Global Log Viewer Modal -->
+<div id="log-modal">
+  <div class="log-dialog">
+    <div class="log-header">
+      <div>
+        <strong>Global Program History Log</strong>
+        <span id="log-size-badge" style="font-size:11px; color:var(--muted); margin-left:10px;">0.0 / 50.0 MB</span>
+      </div>
+      <div style="display:flex; gap:6px;">
+        <button id="btn-refresh-log">Refresh</button>
+        <button id="btn-clear-log" class="danger">Clear Log</button>
+        <button id="btn-close-log">Close</button>
+      </div>
+    </div>
+    <div class="log-content" id="log-text">Loading logs...</div>
+  </div>
+</div>
+
 <script>
 const canvas = document.getElementById('viewport');
 const ctx = canvas.getContext('2d');
@@ -491,7 +589,7 @@ splitter.addEventListener('mousedown', (e) => {
 });
 window.addEventListener('mousemove', (e) => {
   if (!isResizingSidebar) return;
-  const newW = Math.min(Math.max(e.clientX, 260), 720);
+  const newW = Math.min(Math.max(e.clientX, 260), 760);
   sidebar.style.width = `${newW}px`;
   resizeCanvas();
 });
@@ -502,18 +600,88 @@ window.addEventListener('mouseup', () => {
   }
 });
 splitter.addEventListener('dblclick', () => {
-  sidebar.style.width = '390px';
+  sidebar.style.width = '400px';
   resizeCanvas();
+});
+
+// Live Parameter Drift Checklist Items
+const DRIFT_ITEMS = [
+  { key: 'segment_length', label: 'Segment Length n (px)', group: 'geometry' },
+  { key: 'length_determinism', label: 'Length Determinism c', group: 'geometry' },
+  { key: 'direction_continuity', label: 'Direction Continuity', group: 'geometry' },
+  { key: 'angular_curl_deg', label: 'Angular Curl (deg/step)', group: 'geometry' },
+  { key: 'domain_warp_strength', label: 'Flow Warp Strength', group: 'flow' },
+  { key: 'domain_warp_scale', label: 'Flow Warp Wavelength', group: 'flow' },
+  { key: 'jump_probability', label: 'Long-Range Jump Probability', group: 'flow' },
+  { key: 'jump_multiplier', label: 'Jump Distance Multiplier', group: 'flow' },
+  { key: 'color_transition_pixels', label: 'Color Shift Period n1', group: 'color' },
+  { key: 'hue_range', label: 'Hue Range Rotation', group: 'color' },
+  { key: 'stroke_width', label: 'Stroke Width (px)', group: 'color' },
+  { key: 'opacity', label: 'Stroke Opacity', group: 'color' },
+  { key: 'fractal_subpath', label: 'Fractal Sub-Path Steps', group: 'fractal' },
+  { key: 'fractal_scale', label: 'Fractal Stage 1 Scale Decay', group: 'fractal' },
+  { key: 'fractal_rotation', label: 'Fractal Stage 1 Rotation', group: 'fractal' },
+  { key: 'fractal_shift', label: 'Fractal Stage 1 X/Y/Tangent Shift', group: 'fractal' },
+  { key: 'fractal_shear', label: 'Fractal Stage 1 Shear', group: 'fractal' },
+  { key: 'fractal_hue', label: 'Fractal Stage 1 Hue Shift', group: 'fractal' }
+];
+
+let selectedDriftTargets = new Set([
+  'segment_length', 'direction_continuity', 'angular_curl_deg', 'opacity'
+]);
+
+function renderDriftChecklist() {
+  const box = document.getElementById('drift-listbox');
+  box.innerHTML = '';
+  DRIFT_ITEMS.forEach(item => {
+    const row = document.createElement('label');
+    row.className = 'drift-item';
+    const checked = selectedDriftTargets.has(item.key) ? 'checked' : '';
+    row.innerHTML = `
+      <input type="checkbox" data-drift-key="${item.key}" ${checked} />
+      <span>${item.label}</span>
+      <span class="drift-tag">${item.group}</span>
+    `;
+    box.appendChild(row);
+  });
+
+  box.querySelectorAll('input[type="checkbox"]').forEach(cb => {
+    cb.addEventListener('change', (e) => {
+      const k = e.target.dataset.driftKey;
+      if (e.target.checked) selectedDriftTargets.add(k);
+      else selectedDriftTargets.delete(k);
+    });
+  });
+}
+renderDriftChecklist();
+
+document.querySelectorAll('.drift-templates button').forEach(btn => {
+  btn.addEventListener('click', (e) => {
+    const tpl = e.target.dataset.tpl;
+    selectedDriftTargets.clear();
+    if (tpl === 'all') {
+      DRIFT_ITEMS.forEach(i => selectedDriftTargets.add(i.key));
+    } else if (tpl === 'none') {
+      // cleared
+    } else if (tpl === 'random') {
+      DRIFT_ITEMS.forEach(i => { if (Math.random() < 0.45) selectedDriftTargets.add(i.key); });
+    } else {
+      DRIFT_ITEMS.filter(i => i.group === tpl).forEach(i => selectedDriftTargets.add(i.key));
+    }
+    renderDriftChecklist();
+  });
 });
 
 // Fractal Operator Stages UI State
 let fractalOperators = [
   {
+    enabled: true,
     kind: 'spiral_rotate', replica_count: 3, scale_decay: 0.65, rotation_deg: 120,
     angle_accel: 1.0, shift_x: 40, shift_y: 40, tangent_shift: 28, normal_shift: 14,
     shear_x: 0.25, mirror_alternate: true, hue_shift_deg: 18, opacity_decay: 0.85
   },
   {
+    enabled: true,
     kind: 'path_tangent_shift', replica_count: 2, scale_decay: 0.72, rotation_deg: 25,
     angle_accel: 1.0, shift_x: 20, shift_y: -20, tangent_shift: 35, normal_shift: 12,
     shear_x: 0.0, mirror_alternate: false, hue_shift_deg: 24, opacity_decay: 0.82
@@ -524,11 +692,15 @@ function renderFractalStages() {
   const container = document.getElementById('fractal-stages-container');
   container.innerHTML = '';
   fractalOperators.forEach((op, idx) => {
+    const isEnabled = op.enabled !== false;
     const card = document.createElement('div');
-    card.className = 'op-card';
+    card.className = 'op-card' + (isEnabled ? '' : ' disabled-stage');
     card.innerHTML = `
       <div class="op-card-header">
-        <span class="op-card-title">Stage #${idx + 1}</span>
+        <label class="op-card-title" style="margin:0;">
+          <input type="checkbox" data-idx="${idx}" data-field="enabled" ${isEnabled ? 'checked' : ''} />
+          <span>Stage #${idx + 1} (${isEnabled ? 'Active' : 'Bypassed'})</span>
+        </label>
         <div style="display:flex; gap:4px;">
           ${fractalOperators.length > 1 ? `<button data-del="${idx}" style="padding:2px 6px; font-size:10px; color:#ff7b7b;">✕</button>` : ''}
         </div>
@@ -576,6 +748,7 @@ function renderFractalStages() {
       const field = e.target.dataset.field;
       if (e.target.type === 'checkbox') {
         fractalOperators[i][field] = e.target.checked;
+        if (field === 'enabled') renderFractalStages();
       } else if (field === 'kind') {
         fractalOperators[i][field] = e.target.value;
         renderFractalStages();
@@ -600,6 +773,7 @@ renderFractalStages();
 document.getElementById('btn-add-stage').onclick = () => {
   if (fractalOperators.length >= 4) return showToast('Max 4 chained fractal stages');
   fractalOperators.push({
+    enabled: true,
     kind: 'linear_shift', replica_count: 2, scale_decay: 0.75, rotation_deg: 15,
     angle_accel: 1.0, shift_x: 45, shift_y: 45, tangent_shift: 30, normal_shift: 15,
     shear_x: 0.0, mirror_alternate: false, hue_shift_deg: 20, opacity_decay: 0.85
@@ -951,6 +1125,12 @@ function gatherParams() {
       anchor_mode: document.getElementById('anchor_mode').value,
       operators: fractalOperators
     },
+    live_drift: {
+      enabled: document.getElementById('drift_enabled').checked,
+      rate: parseFloat(document.getElementById('drift_rate').value) || 0.25,
+      waveform: document.getElementById('drift_waveform').value,
+      targets: Array.from(selectedDriftTargets)
+    },
     seed: seedRaw === '' ? null : parseInt(seedRaw),
     auto_advance_seed: document.getElementById('auto_advance_seed').checked,
     steps_per_frame_limit: parseInt(document.getElementById('steps_per_frame_limit').value) || 0,
@@ -990,6 +1170,15 @@ function applyParams(p) {
     fractalOperators = p.fractal.operators;
     renderFractalStages();
   }
+  if (p.live_drift) {
+    document.getElementById('drift_enabled').checked = !!p.live_drift.enabled;
+    document.getElementById('drift_rate').value = p.live_drift.rate ?? 0.25;
+    document.getElementById('drift_waveform').value = p.live_drift.waveform ?? 'random_walk';
+    if (Array.isArray(p.live_drift.targets)) {
+      selectedDriftTargets = new Set(p.live_drift.targets);
+      renderDriftChecklist();
+    }
+  }
   document.getElementById('seed').value = p.seed ?? '';
   document.getElementById('auto_advance_seed').checked = p.auto_advance_seed ?? true;
   document.getElementById('steps_per_frame_limit').value = p.steps_per_frame_limit;
@@ -1010,7 +1199,7 @@ let allFolded = false;
 document.getElementById('btn-toggle-all').onclick = () => {
   allFolded = !allFolded;
   document.querySelectorAll('details.group').forEach(d => { d.open = !allFolded; });
-  document.getElementById('btn-toggle-all').textContent = allFolded ? 'Unfold All' : 'Fold All';
+  document.getElementById('btn-toggle-all').textContent = allFolded ? 'Unfold' : 'Fold';
 };
 
 document.getElementById('btn-start').onclick = async () => {
@@ -1067,18 +1256,70 @@ document.getElementById('btn-save-view').onclick = async () => {
 };
 
 document.getElementById('btn-randomize').onclick = async () => {
+  const cur = gatherParams();
   const res = await fetch('/api/randomize', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      total_iterations: parseInt(document.getElementById('total_iterations').value) || 250000,
-      batch_count: parseInt(document.getElementById('batch_count').value) || 1
+      total_iterations: cur.total_iterations,
+      batch_count: cur.batch_count,
+      live_drift: cur.live_drift
     })
   });
   if (res.ok) {
     applyParams(await res.json());
     showToast('Randomized parameters & multi-stage fractal chain!');
   }
+};
+
+// Quick Save / Restore Session Settings
+document.getElementById('btn-quick-save-settings').onclick = async () => {
+  const res = await fetch('/api/presets', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ name: 'last_session', params: gatherParams() })
+  });
+  if (res.ok) {
+    await refreshPresets();
+    showToast('Settings saved to presets/last_session.json!');
+  }
+};
+
+document.getElementById('btn-quick-load-settings').onclick = async () => {
+  const res = await fetch('/api/presets/last_session');
+  if (res.ok) {
+    applyParams(await res.json());
+    showToast('Restored last saved settings!');
+  } else {
+    showToast('No saved session found yet — click Save Settings first');
+  }
+};
+
+// Global Program Log Modal
+async function loadLogViewer() {
+  const res = await fetch('/api/logs');
+  if (res.ok) {
+    const data = await res.json();
+    document.getElementById('log-size-badge').textContent =
+      `${data.size_mb.toFixed(2)} / ${data.max_mb.toFixed(0)} MB`;
+    const el = document.getElementById('log-text');
+    el.textContent = data.content || 'No log entries yet.';
+    el.scrollTop = el.scrollHeight;
+  }
+}
+
+document.getElementById('btn-logs').onclick = async () => {
+  document.getElementById('log-modal').classList.add('open');
+  await loadLogViewer();
+};
+document.getElementById('btn-close-log').onclick = () => {
+  document.getElementById('log-modal').classList.remove('open');
+};
+document.getElementById('btn-refresh-log').onclick = loadLogViewer;
+document.getElementById('btn-clear-log').onclick = async () => {
+  await fetch('/api/logs/clear', { method: 'POST' });
+  await loadLogViewer();
+  showToast('Global log cleared');
 };
 
 async function refreshPresets() {

@@ -36,8 +36,23 @@ pub enum FractalOpKind {
     GlideMirror,
 }
 
+fn default_true() -> bool {
+    true
+}
+fn default_warp_scale() -> f64 {
+    600.0
+}
+fn default_jump_mult() -> f64 {
+    12.0
+}
+fn default_drift_rate() -> f64 {
+    0.25
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FractalOperator {
+    #[serde(default = "default_true")]
+    pub enabled: bool,
     pub kind: FractalOpKind,
     pub replica_count: usize,
     pub scale_decay: f64,
@@ -56,6 +71,7 @@ pub struct FractalOperator {
 impl Default for FractalOperator {
     fn default() -> Self {
         Self {
+            enabled: true,
             kind: FractalOpKind::SpiralRotate,
             replica_count: 3,
             scale_decay: 0.65,
@@ -90,6 +106,7 @@ impl Default for FractalConfig {
             operators: vec![
                 FractalOperator::default(),
                 FractalOperator {
+                    enabled: true,
                     kind: FractalOpKind::PathTangentShift,
                     replica_count: 2,
                     scale_decay: 0.72,
@@ -104,6 +121,48 @@ impl Default for FractalConfig {
                     hue_shift_deg: 24.0,
                     opacity_decay: 0.82,
                 },
+            ],
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum DriftWaveform {
+    RandomWalk,
+    SineWave,
+    ChaoticPulse,
+}
+
+impl Default for DriftWaveform {
+    fn default() -> Self {
+        Self::RandomWalk
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LiveDriftConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    #[serde(default = "default_drift_rate")]
+    pub rate: f64, // 0.01 .. 2.0 speed of parameter drift
+    #[serde(default)]
+    pub waveform: DriftWaveform,
+    #[serde(default)]
+    pub targets: Vec<String>, // Parameter keys selected via checkboxes
+}
+
+impl Default for LiveDriftConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            rate: 0.25,
+            waveform: DriftWaveform::RandomWalk,
+            targets: vec![
+                "segment_length".into(),
+                "direction_continuity".into(),
+                "angular_curl_deg".into(),
+                "opacity".into(),
             ],
         }
     }
@@ -124,42 +183,36 @@ pub struct RadiusVectorParams {
     pub spawn_mode: SpawnMode,
     pub spawn_bounds: RectBounds,
 
-    // Segment length: n pixels, determinism c in 0.0..=1.0
     pub segment_length: f64,
     pub length_determinism: f64,
-
-    // Direction continuity in 0.0..=1.0 + angular curl (deg/step)
     pub direction_continuity: f64,
     pub angular_curl_deg: f64,
 
-    // Anti-clustering & spatial flow diversity
     #[serde(default)]
-    pub domain_warp_strength: f64, // 0.0 .. unbounded (deg of spatial curl field)
+    pub domain_warp_strength: f64,
     #[serde(default = "default_warp_scale")]
-    pub domain_warp_scale: f64, // spatial wavelength in px
+    pub domain_warp_scale: f64,
     #[serde(default)]
-    pub jump_probability: f64, // 0.0 .. 0.2 chance per step to leap
+    pub jump_probability: f64,
     #[serde(default = "default_jump_mult")]
     pub jump_multiplier: f64,
 
-    // Color interpolation every n1 pixels
     pub color_transition_pixels: f64,
     pub color_space: ColorSpaceMode,
     pub hue_range_deg: (f64, f64),
 
-    // Stroke & Opacity (1.0 = solid overwrite, 0.0 = transparent)
     pub stroke_width: f64,
     pub opacity: f64,
     pub background_rgba: [u8; 4],
 
-    // Boundary reflection
     pub reflection_enabled: bool,
     pub reflection_bounds: RectBounds,
 
-    // Composable Fractal Pipeline
     pub fractal: FractalConfig,
 
-    // Execution & Preview
+    #[serde(default)]
+    pub live_drift: LiveDriftConfig,
+
     pub seed: Option<u64>,
     #[serde(default = "default_true")]
     pub auto_advance_seed: bool,
@@ -167,16 +220,6 @@ pub struct RadiusVectorParams {
     pub batch_count: usize,
     #[serde(default = "default_true")]
     pub clear_canvas: bool,
-}
-
-fn default_true() -> bool {
-    true
-}
-fn default_warp_scale() -> f64 {
-    600.0
-}
-fn default_jump_mult() -> f64 {
-    12.0
 }
 
 impl Default for RadiusVectorParams {
@@ -213,6 +256,7 @@ impl Default for RadiusVectorParams {
                 max_y: 600.0,
             },
             fractal: FractalConfig::default(),
+            live_drift: LiveDriftConfig::default(),
             seed: None,
             auto_advance_seed: true,
             steps_per_frame_limit: 0,
@@ -243,7 +287,6 @@ impl FractalConfig {
 
         for stage in 0..stage_count {
             let kind = kinds[rng.gen_range(0..kinds.len())];
-            // Keep total multiplicative branch factor bounded so rendering stays super fast
             let max_rep = if stage == 0 { 5 } else { 3 };
             let replica_count = rng.gen_range(2..=max_rep);
             let rot_deg = if rng.gen_bool(0.6) {
@@ -253,6 +296,7 @@ impl FractalConfig {
             };
 
             operators.push(FractalOperator {
+                enabled: true,
                 kind,
                 replica_count,
                 scale_decay: rng.gen_range(0.45..0.88),
@@ -283,7 +327,10 @@ impl FractalConfig {
 }
 
 impl RadiusVectorParams {
-    pub fn randomized(keep_iterations_and_batch: Option<(u64, usize)>) -> Self {
+    pub fn randomized(
+        keep_iterations_and_batch: Option<(u64, usize)>,
+        keep_drift: Option<LiveDriftConfig>,
+    ) -> Self {
         let mut rng = ChaCha8Rng::from_entropy();
         let new_seed: u64 = rng.gen();
 
@@ -348,6 +395,7 @@ impl RadiusVectorParams {
                 max_y: 700.0,
             },
             fractal: FractalConfig::randomized_chain(),
+            live_drift: keep_drift.unwrap_or_default(),
             seed: Some(new_seed),
             auto_advance_seed: true,
             steps_per_frame_limit: 0,

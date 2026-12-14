@@ -1,6 +1,7 @@
 mod canvas;
 mod config;
 mod engine;
+mod logger;
 
 use axum::{
     extract::{
@@ -16,9 +17,10 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use canvas::{CanvasBounds, SparseCanvas, TILE_SIZE};
 use chrono::Local;
 use clap::Parser;
-use config::{list_presets, load_preset, save_preset, FractalConfig, RadiusVectorParams};
+use config::{list_presets, load_preset, save_preset, FractalConfig, LiveDriftConfig, RadiusVectorParams};
 use engine::{execute_generation_run, RunTelemetry};
 use futures_util::{SinkExt, StreamExt};
+use logger::{GlobalLogger, MAX_LOG_BYTES};
 use parking_lot::RwLock;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
@@ -50,6 +52,9 @@ struct CliArgs {
 
     #[arg(long, default_value = "./presets")]
     preset_dir: PathBuf,
+
+    #[arg(long, default_value = "./logs")]
+    log_dir: PathBuf,
 
     #[arg(long)]
     headless: bool,
@@ -143,6 +148,7 @@ struct AppState {
     tx_events: broadcast::Sender<String>,
     output_dir: PathBuf,
     preset_dir: PathBuf,
+    logger: Arc<GlobalLogger>,
 }
 
 #[derive(Deserialize)]
@@ -155,6 +161,7 @@ struct SavePresetReq {
 struct RandomizeReq {
     total_iterations: Option<u64>,
     batch_count: Option<usize>,
+    live_drift: Option<LiveDriftConfig>,
 }
 
 #[derive(Deserialize)]
@@ -171,12 +178,31 @@ async fn main() {
     std::fs::create_dir_all(&args.output_dir).ok();
     std::fs::create_dir_all(&args.preset_dir).ok();
 
+    let logger = Arc::new(GlobalLogger::new(&args.log_dir));
+    let cpu_threads = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1);
+
+    logger.log(
+        "APP_LAUNCH",
+        &format!(
+            "ProcGen Studio v0.1.0 started | mode={} | bind={}:{} | logical_cpus={} | output_dir={:?} | presets_dir={:?} | log_cap={}MB",
+            if args.headless { "headless" } else { "server" },
+            args.host,
+            args.port,
+            cpu_threads,
+            args.output_dir,
+            args.preset_dir,
+            MAX_LOG_BYTES / (1024 * 1024)
+        ),
+    );
+
     if list_presets(&args.preset_dir).is_empty() {
         let _ = save_preset(&args.preset_dir, "default_nebula", &RadiusVectorParams::default());
     }
 
     if args.headless {
-        run_headless(&args).await;
+        run_headless(&args, &logger).await;
         return;
     }
 
@@ -192,6 +218,7 @@ async fn main() {
         tx_events,
         output_dir: args.output_dir.clone(),
         preset_dir: args.preset_dir.clone(),
+        logger,
     });
 
     let app = Router::new()
@@ -208,6 +235,8 @@ async fn main() {
         .route("/api/save_viewport", post(api_save_viewport))
         .route("/api/presets", get(api_list_presets).post(api_save_preset))
         .route("/api/presets/:name", get(api_load_preset))
+        .route("/api/logs", get(api_get_logs))
+        .route("/api/logs/clear", post(api_clear_logs))
         .with_state(state);
 
     let addr = format!("{}:{}", args.host, args.port);
@@ -215,13 +244,14 @@ async fn main() {
     println!(" ProcGen Studio running at http://{}", addr);
     println!(" Output directory : {:?}", args.output_dir);
     println!(" Presets directory: {:?}", args.preset_dir);
+    println!(" Global log file  : {:?}/procgen.log (50 MB rotating cap)", args.log_dir);
     println!("=============================================================");
 
     let listener = tokio::net::TcpListener::bind(&addr).await.unwrap();
     axum::serve(listener, app).await.unwrap();
 }
 
-async fn run_headless(args: &CliArgs) {
+async fn run_headless(args: &CliArgs, logger: &GlobalLogger) {
     let params = if let Some(ref p_path) = args.preset {
         let data = std::fs::read_to_string(p_path).expect("Failed to read preset JSON");
         serde_json::from_str(&data).expect("Invalid preset JSON")
@@ -237,6 +267,11 @@ async fn run_headless(args: &CliArgs) {
         if count > 1 && run_params.seed.is_some() {
             run_params.seed = Some(run_params.seed.unwrap().wrapping_add(i as u64));
         }
+        let settings_json = serde_json::to_string(&run_params).unwrap_or_default();
+        logger.log(
+            "HEADLESS_START",
+            &format!("Batch [{}/{}] | settings={}", i, count, settings_json),
+        );
 
         let canvas = Arc::new(SparseCanvas::new(run_params.background_rgba));
         let cancel = Arc::new(AtomicBool::new(false));
@@ -255,13 +290,35 @@ async fn run_headless(args: &CliArgs) {
         let ts = Local::now().format("%Y%m%d_%H%M%S_%3f");
         let out_file = args.output_dir.join(format!("procgen_{}_{:03}.png", ts, i));
         match canvas.export_png_streaming(&out_file) {
-            Ok((w, h)) => println!(
-                "[{}/{}] Saved {:?} ({}x{}) in {:.2?}",
-                i, count, out_file, w, h, elapsed
-            ),
-            Err(e) => eprintln!("[{}/{}] Save failed: {}", i, count, e),
+            Ok((w, h)) => {
+                let msg = format!(
+                    "Batch [{}/{}] saved {:?} ({}x{}) in {:.2?}",
+                    i, count, out_file, w, h, elapsed
+                );
+                println!("{}", msg);
+                logger.log("HEADLESS_DONE", &msg);
+            }
+            Err(e) => {
+                eprintln!("[{}/{}] Save failed: {}", i, count, e);
+                logger.log("HEADLESS_ERR", &format!("Batch [{}/{}] failed: {}", i, count, e));
+            }
         }
     }
+}
+
+async fn api_get_logs(State(state): State<Arc<AppState>>) -> Json<serde_json::Value> {
+    let (content, size_bytes) = state.logger.read_tail(128 * 1024);
+    Json(serde_json::json!({
+        "content": content,
+        "size_mb": (size_bytes as f64) / (1024.0 * 1024.0),
+        "max_mb": (MAX_LOG_BYTES as f64) / (1024.0 * 1024.0)
+    }))
+}
+
+async fn api_clear_logs(State(state): State<Arc<AppState>>) -> StatusCode {
+    state.logger.clear();
+    state.logger.log("LOG_CLEARED", "Global log cleared by user from Web UI");
+    StatusCode::OK
 }
 
 async fn api_randomize(Json(req): Json<RandomizeReq>) -> Json<RadiusVectorParams> {
@@ -269,7 +326,7 @@ async fn api_randomize(Json(req): Json<RandomizeReq>) -> Json<RadiusVectorParams
         (Some(it), Some(b)) => Some((it, b)),
         _ => None,
     };
-    Json(RadiusVectorParams::randomized(keep))
+    Json(RadiusVectorParams::randomized(keep, req.live_drift))
 }
 
 async fn api_list_presets(State(state): State<Arc<AppState>>) -> Json<Vec<String>> {
@@ -282,6 +339,10 @@ async fn api_save_preset(
 ) -> Result<Json<Vec<String>>, (StatusCode, String)> {
     save_preset(&state.preset_dir, &req.name, &req.params)
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    state.logger.log(
+        "PRESET_SAVED",
+        &format!("Saved preset '{}' | settings={}", req.name, serde_json::to_string(&req.params).unwrap_or_default()),
+    );
     Ok(Json(list_presets(&state.preset_dir)))
 }
 
@@ -290,12 +351,16 @@ async fn api_load_preset(
     AxumPath(name): AxumPath<String>,
 ) -> Result<Json<RadiusVectorParams>, (StatusCode, String)> {
     load_preset(&state.preset_dir, &name)
-        .map(Json)
+        .map(|p| {
+            state.logger.log("PRESET_LOADED", &format!("Loaded preset '{}'", name));
+            Json(p)
+        })
         .map_err(|e| (StatusCode::NOT_FOUND, e.to_string()))
 }
 
 async fn api_cancel(State(state): State<Arc<AppState>>) -> StatusCode {
     state.cancel_flag.read().store(true, Ordering::SeqCst);
+    state.logger.log("GEN_CANCEL_REQ", "Cancellation requested via HTTP API");
     StatusCode::OK
 }
 
@@ -306,6 +371,7 @@ async fn api_clear(State(state): State<Arc<AppState>>) -> Result<StatusCode, (St
     let bg = state.canvas.read().bg;
     *state.canvas.write() = Arc::new(SparseCanvas::new(bg));
     state.generation_id.fetch_add(1, Ordering::SeqCst);
+    state.logger.log("CANVAS_CLEARED", "Canvas cleared by user");
 
     broadcast_event(
         &state.tx_events,
@@ -369,6 +435,10 @@ async fn api_save_partial(
 
     match res {
         Ok((filename, width, height)) => {
+            state.logger.log(
+                "EXPORT_FULL",
+                &format!("Saved full canvas PNG '{}' ({}x{})", filename, width, height),
+            );
             broadcast_event(
                 &state.tx_events,
                 &ServerEvent::Saved {
@@ -407,6 +477,13 @@ async fn api_save_viewport(
 
     match res {
         Ok((filename, width, height)) => {
+            state.logger.log(
+                "EXPORT_VIEW",
+                &format!(
+                    "Saved viewport crop '{}' ({}x{}) rect=[({},{})..({},{})]",
+                    filename, width, height, req.min_x, req.min_y, req.max_x, req.max_y
+                ),
+            );
             broadcast_event(
                 &state.tx_events,
                 &ServerEvent::Saved {
@@ -465,6 +542,22 @@ async fn api_start(
             last_used_seed = this_seed;
             run_params.seed = Some(this_seed);
 
+            state_cl.logger.log(
+                "GEN_START",
+                &format!(
+                    "Run #{} [batch {}/{}] | seed={} | iters={} | threads={} | clear_prev={} | drift={} | settings={}",
+                    run_seq + 1,
+                    batch_idx,
+                    batch_total,
+                    this_seed,
+                    run_params.total_iterations,
+                    run_params.emitter_count,
+                    run_params.clear_canvas,
+                    run_params.live_drift.enabled,
+                    serde_json::to_string(&run_params).unwrap_or_default()
+                ),
+            );
+
             let active_canvas = if run_params.clear_canvas || batch_total > 1 {
                 let fresh = Arc::new(SparseCanvas::new(run_params.background_rgba));
                 *state_cl.canvas.write() = Arc::clone(&fresh);
@@ -505,6 +598,32 @@ async fn api_start(
             loop {
                 tokio::select! {
                     _ = &mut worker_handle => {
+                        let elapsed = run_start.elapsed();
+                        let done_iters = telem.completed_iterations.load(Ordering::Relaxed);
+                        let b = active_canvas.bounds();
+                        let w = if b.has_content { b.max_x - b.min_x + 1 } else { 0 };
+                        let h = if b.has_content { b.max_y - b.min_y + 1 } else { 0 };
+                        let ips = ((done_iters as f64) / elapsed.as_secs_f64().max(0.001)) as u64;
+                        let cancelled = cancel.load(Ordering::SeqCst);
+
+                        state_cl.logger.log(
+                            if cancelled { "GEN_CANCELLED" } else { "GEN_COMPLETE" },
+                            &format!(
+                                "Run #{} [batch {}/{}] | completed={}/{} iters | elapsed={:.2?} | speed={} it/s | canvas={}x{} | tiles={} ({:.1} MB)",
+                                run_seq + 1,
+                                batch_idx,
+                                batch_total,
+                                done_iters,
+                                total_iters,
+                                elapsed,
+                                ips,
+                                w,
+                                h,
+                                active_canvas.tile_count(),
+                                (active_canvas.estimated_ram_bytes() as f64) / (1024.0 * 1024.0)
+                            ),
+                        );
+
                         broadcast_progress(
                             &state_cl,
                             &active_canvas,
@@ -515,7 +634,7 @@ async fn api_start(
                             batch_total,
                             run_start,
                             this_seed,
-                            if cancel.load(Ordering::SeqCst) { "Cancelled (Partial Canvas Retained)" } else { "Completed" },
+                            if cancelled { "Cancelled (Partial Canvas Retained)" } else { "Completed" },
                         );
                         break;
                     }
@@ -547,6 +666,10 @@ async fn api_start(
                 })
                 .await
                 {
+                    state_cl.logger.log(
+                        "BATCH_SAVED",
+                        &format!("Saved batch file '{}' ({}x{})", filename, w, h),
+                    );
                     broadcast_event(
                         &state_cl.tx_events,
                         &ServerEvent::Saved {
@@ -708,6 +831,7 @@ async fn handle_socket(socket: WebSocket, state: Arc<AppState>) {
                     match parsed {
                         WsClientMsg::Action { action } if action == "cancel" => {
                             state_recv.cancel_flag.read().store(true, Ordering::SeqCst);
+                            state_recv.logger.log("GEN_CANCEL_REQ", "Cancellation triggered via WebSocket");
                         }
                         WsClientMsg::Viewport {
                             min_x,

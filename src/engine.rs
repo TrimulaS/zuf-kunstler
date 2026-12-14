@@ -1,6 +1,7 @@
 use crate::canvas::SparseCanvas;
 use crate::config::{
-    ColorSpaceMode, FractalAnchorMode, FractalOpKind, RadiusVectorParams, RectBounds, SpawnMode,
+    ColorSpaceMode, DriftWaveform, FractalAnchorMode, FractalOpKind, RadiusVectorParams,
+    RectBounds, SpawnMode,
 };
 use rand::{Rng, SeedableRng};
 use rand_chacha::ChaCha8Rng;
@@ -86,7 +87,6 @@ fn shift_hue_fast(rgba: [u8; 4], shift_deg: f64) -> [u8; 4] {
     let rad = shift_deg.to_radians();
     let cos_a = rad.cos();
     let sin_a = rad.sin();
-    // Fast YIQ-approximation RGB hue rotation matrix
     let r = rgba[0] as f64;
     let g = rgba[1] as f64;
     let b = rgba[2] as f64;
@@ -141,6 +141,121 @@ fn current_rgba(state: &ColorState, params: &RadiusVectorParams) -> [u8; 4] {
             (interp[2].clamp(0.0, 1.0) * 255.0) as u8,
             255,
         ],
+    }
+}
+
+/// Gradually mutates checked parameters in-place while preserving total_iterations
+fn apply_live_drift(
+    params: &mut RadiusVectorParams,
+    rng: &mut ChaCha8Rng,
+    step_idx: u64,
+    emitter_id: usize,
+) {
+    if !params.live_drift.enabled || params.live_drift.targets.is_empty() {
+        return;
+    }
+    let rate = params.live_drift.rate.clamp(0.005, 5.0);
+    let phase = (step_idx as f64) * 0.0008 * rate + (emitter_id as f64) * 1.17;
+
+    let mut delta_signal = |rng: &mut ChaCha8Rng, scale: f64| -> f64 {
+        match params.live_drift.waveform {
+            DriftWaveform::RandomWalk => rng.gen_range(-1.0..1.0) * scale * 0.15 * rate,
+            DriftWaveform::SineWave => phase.sin() * scale * 0.08 * rate,
+            DriftWaveform::ChaoticPulse => {
+                if rng.gen_bool(0.08) {
+                    rng.gen_range(-1.0..1.0) * scale * 0.45 * rate
+                } else {
+                    rng.gen_range(-1.0..1.0) * scale * 0.04 * rate
+                }
+            }
+        }
+    };
+
+    for target in &params.live_drift.targets {
+        match target.as_str() {
+            "segment_length" => {
+                params.segment_length =
+                    (params.segment_length + delta_signal(rng, 8.0)).clamp(1.0, 400.0);
+            }
+            "length_determinism" => {
+                params.length_determinism =
+                    (params.length_determinism + delta_signal(rng, 0.25)).clamp(0.0, 1.0);
+            }
+            "direction_continuity" => {
+                params.direction_continuity =
+                    (params.direction_continuity + delta_signal(rng, 0.25)).clamp(0.02, 0.995);
+            }
+            "angular_curl_deg" => {
+                params.angular_curl_deg =
+                    (params.angular_curl_deg + delta_signal(rng, 10.0)).clamp(-90.0, 90.0);
+            }
+            "domain_warp_strength" => {
+                params.domain_warp_strength =
+                    (params.domain_warp_strength + delta_signal(rng, 15.0)).clamp(-120.0, 120.0);
+            }
+            "domain_warp_scale" => {
+                params.domain_warp_scale =
+                    (params.domain_warp_scale + delta_signal(rng, 250.0)).clamp(40.0, 5000.0);
+            }
+            "jump_probability" => {
+                params.jump_probability =
+                    (params.jump_probability + delta_signal(rng, 0.005)).clamp(0.0, 0.15);
+            }
+            "jump_multiplier" => {
+                params.jump_multiplier =
+                    (params.jump_multiplier + delta_signal(rng, 10.0)).clamp(1.0, 100.0);
+            }
+            "color_transition_pixels" => {
+                params.color_transition_pixels =
+                    (params.color_transition_pixels + delta_signal(rng, 250.0)).clamp(10.0, 10000.0);
+            }
+            "hue_range" => {
+                let shift = delta_signal(rng, 40.0);
+                params.hue_range_deg.0 = (params.hue_range_deg.0 + shift).rem_euclid(360.0);
+                params.hue_range_deg.1 = (params.hue_range_deg.1 + shift).rem_euclid(360.0);
+            }
+            "stroke_width" => {
+                params.stroke_width =
+                    (params.stroke_width + delta_signal(rng, 1.5)).clamp(0.4, 24.0);
+            }
+            "opacity" => {
+                params.opacity = (params.opacity + delta_signal(rng, 0.25)).clamp(0.03, 1.0);
+            }
+            "fractal_subpath" => {
+                let cur = params.fractal.subpath_length as f64;
+                params.fractal.subpath_length =
+                    (cur + delta_signal(rng, 8.0)).round().clamp(3.0, 120.0) as usize;
+            }
+            "fractal_scale" => {
+                if let Some(op) = params.fractal.operators.first_mut() {
+                    op.scale_decay = (op.scale_decay + delta_signal(rng, 0.2)).clamp(0.15, 1.35);
+                }
+            }
+            "fractal_rotation" => {
+                if let Some(op) = params.fractal.operators.first_mut() {
+                    op.rotation_deg += delta_signal(rng, 45.0);
+                }
+            }
+            "fractal_shift" => {
+                if let Some(op) = params.fractal.operators.first_mut() {
+                    op.shift_x += delta_signal(rng, 30.0);
+                    op.shift_y += delta_signal(rng, 30.0);
+                    op.tangent_shift += delta_signal(rng, 25.0);
+                    op.normal_shift += delta_signal(rng, 20.0);
+                }
+            }
+            "fractal_shear" => {
+                if let Some(op) = params.fractal.operators.first_mut() {
+                    op.shear_x = (op.shear_x + delta_signal(rng, 0.35)).clamp(-1.5, 1.5);
+                }
+            }
+            "fractal_hue" => {
+                if let Some(op) = params.fractal.operators.first_mut() {
+                    op.hue_shift_deg += delta_signal(rng, 30.0);
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -205,12 +320,14 @@ fn step_with_reflection(
     (x, y, angle, sub_segments)
 }
 
-/// Evaluates the composable multi-stage fractal operator pipeline on a completed sub-path
+/// Evaluates only the enabled stages of the composable fractal operator pipeline
+#[allow(clippy::too_many_arguments)]
 fn render_fractal_pipeline(
     canvas: &SparseCanvas,
     cancel: &AtomicBool,
     subpath: &[SegmentRecord],
     params: &RadiusVectorParams,
+    enabled_ops: &[&crate::config::FractalOperator],
     stage_idx: usize,
     cur_scale: f64,
     cur_opacity: f64,
@@ -218,18 +335,17 @@ fn render_fractal_pipeline(
 ) {
     if cancel.load(Ordering::Relaxed)
         || subpath.is_empty()
-        || stage_idx >= params.fractal.operators.len()
+        || stage_idx >= enabled_ops.len()
         || stage_idx >= 4
     {
         return;
     }
 
-    let op = &params.fractal.operators[stage_idx];
+    let op = enabled_ops[stage_idx];
     let rep_count = op.replica_count.clamp(1, 16);
     let first = subpath.first().unwrap();
     let last = subpath.last().unwrap();
 
-    // Parent sub-path overall vector (used for PathTangentShift & AlongPath anchors)
     let path_dx = last.x1 - first.x0;
     let path_dy = last.y1 - first.y0;
     let path_len = (path_dx * path_dx + path_dy * path_dy).sqrt().max(1e-6);
@@ -268,7 +384,6 @@ fn render_fractal_pipeline(
             1.0
         };
 
-        // Anchor point for this replica (if AlongPath, distribute replicas along the parent path)
         let (anchor_x, anchor_y) = if params.fractal.anchor_mode == FractalAnchorMode::AlongPath {
             let frac = (rf / ((rep_count + 1) as f64)).clamp(0.0, 1.0);
             let idx = ((frac * (subpath.len() as f64)) as usize).min(subpath.len() - 1);
@@ -277,7 +392,6 @@ fn render_fractal_pipeline(
             (base_anchor_x, base_anchor_y)
         };
 
-        // Operator-specific translation offset
         let (off_x, off_y) = match op.kind {
             FractalOpKind::SpiralRotate => (0.0, 0.0),
             FractalOpKind::LinearShift => (op.shift_x * rf * scale, op.shift_y * rf * scale),
@@ -318,7 +432,7 @@ fn render_fractal_pipeline(
 
             canvas.draw_segment(tx0, ty0, tx1, ty1, shifted_rgba, stroke_w, opacity);
 
-            if stage_idx + 1 < params.fractal.operators.len() {
+            if stage_idx + 1 < enabled_ops.len() {
                 transformed_subpath.push(SegmentRecord {
                     x0: tx0,
                     y0: ty0,
@@ -329,12 +443,13 @@ fn render_fractal_pipeline(
             }
         }
 
-        if stage_idx + 1 < params.fractal.operators.len() {
+        if stage_idx + 1 < enabled_ops.len() {
             render_fractal_pipeline(
                 canvas,
                 cancel,
                 &transformed_subpath,
                 params,
+                enabled_ops,
                 stage_idx + 1,
                 scale,
                 opacity,
@@ -363,7 +478,7 @@ pub fn execute_generation_run(
 
     for emitter_id in 0..emitters {
         let canvas_cl = Arc::clone(&canvas);
-        let params_cl = params.clone();
+        let mut params_cl = params.clone();
         let cancel_cl = Arc::clone(&cancel_flag);
         let telem_cl = Arc::clone(&telemetry);
 
@@ -397,32 +512,38 @@ pub fn execute_generation_run(
             }
 
             let mut angle: f64 = rng.gen_range(0.0..(2.0 * PI));
-            let curl_rad = params_cl.angular_curl_deg.to_radians();
-            let warp_rad = params_cl.domain_warp_strength.to_radians();
-            let warp_freq = (2.0 * PI) / params_cl.domain_warp_scale.max(10.0);
-
             let mut color_state = ColorState {
                 c0: random_color_vec(&mut rng, &params_cl),
                 c1: random_color_vec(&mut rng, &params_cl),
                 dist_accum: 0.0,
             };
 
-            let subpath_cap = params_cl.fractal.subpath_length.max(1);
-            let mut subpath_buf: Vec<SegmentRecord> = Vec::with_capacity(subpath_cap);
+            let mut subpath_buf: Vec<SegmentRecord> =
+                Vec::with_capacity(params_cl.fractal.subpath_length.max(1));
 
             let mut batch_counter: u64 = 0;
             let mut frame_timer = Instant::now();
             let mut frame_steps: u64 = 0;
 
-            for _ in 0..per_thread_iters {
+            for step_i in 0..per_thread_iters {
                 if cancel_cl.load(Ordering::Relaxed) {
                     break;
                 }
 
-                // Occasional long-range jump to prevent circular origin clustering
+                // Gradual live parameter mutation every 256 iterations
+                if params_cl.live_drift.enabled && (step_i & 0xFF == 0) {
+                    apply_live_drift(&mut params_cl, &mut rng, step_i, emitter_id);
+                }
+
+                let curl_rad = params_cl.angular_curl_deg.to_radians();
+                let warp_rad = params_cl.domain_warp_strength.to_radians();
+                let warp_freq = (2.0 * PI) / params_cl.domain_warp_scale.max(10.0);
+
                 if params_cl.jump_probability > 0.0 && rng.gen::<f64>() < params_cl.jump_probability {
                     let jump_angle = rng.gen_range(0.0..(2.0 * PI));
-                    let jump_dist = params_cl.segment_length * params_cl.jump_multiplier * rng.gen_range(0.5..1.5);
+                    let jump_dist = params_cl.segment_length
+                        * params_cl.jump_multiplier
+                        * rng.gen_range(0.5..1.5);
                     x += jump_angle.cos() * jump_dist;
                     y += jump_angle.sin() * jump_dist;
                     if params_cl.reflection_enabled {
@@ -433,11 +554,9 @@ pub fn execute_generation_run(
                     subpath_buf.clear();
                 }
 
-                // 1. Segment Length
                 let c = params_cl.length_determinism.clamp(0.0, 1.0);
                 let len = params_cl.segment_length * (c + (1.0 - c) * rng.gen::<f64>());
 
-                // 2. Direction Continuity + Curl + Spatial Domain Warp
                 let k_dir = params_cl.direction_continuity.clamp(0.0, 1.0);
                 let warp_delta = if warp_rad.abs() > 1e-6 {
                     warp_rad * ((x * warp_freq).sin() * (y * warp_freq).cos())
@@ -447,7 +566,6 @@ pub fn execute_generation_run(
                 let delta_angle = (1.0 - k_dir) * rng.gen_range(-PI..PI) + curl_rad + warp_delta;
                 angle = (angle + delta_angle).rem_euclid(2.0 * PI);
 
-                // 3. Color interpolation
                 let rgba = current_rgba(&color_state, &params_cl);
                 color_state.dist_accum += len;
                 let period = params_cl.color_transition_pixels.max(1.0);
@@ -457,7 +575,6 @@ pub fn execute_generation_run(
                     color_state.c1 = random_color_vec(&mut rng, &params_cl);
                 }
 
-                // 4. Step with optional Boundary Reflection
                 if params_cl.reflection_enabled {
                     let (nx, ny, new_angle, pieces) = step_with_reflection(
                         x,
@@ -514,18 +631,27 @@ pub fn execute_generation_run(
                     y = ny;
                 }
 
-                // 5. Execute Composable Fractal Pipeline
+                let subpath_cap = params_cl.fractal.subpath_length.max(1);
                 if params_cl.fractal.enabled && subpath_buf.len() >= subpath_cap {
-                    render_fractal_pipeline(
-                        &canvas_cl,
-                        &cancel_cl,
-                        &subpath_buf,
-                        &params_cl,
-                        0,
-                        1.0,
-                        params_cl.opacity,
-                        0.0,
-                    );
+                    let enabled_ops: Vec<&crate::config::FractalOperator> = params_cl
+                        .fractal
+                        .operators
+                        .iter()
+                        .filter(|op| op.enabled)
+                        .collect();
+                    if !enabled_ops.is_empty() {
+                        render_fractal_pipeline(
+                            &canvas_cl,
+                            &cancel_cl,
+                            &subpath_buf,
+                            &params_cl,
+                            &enabled_ops,
+                            0,
+                            1.0,
+                            params_cl.opacity,
+                            0.0,
+                        );
+                    }
                     subpath_buf.clear();
                 }
 
